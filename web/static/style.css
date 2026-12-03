@@ -1,4 +1,4 @@
-:root { --bg:#15171f; --card:#1f222d; --border:#31364a; --text:#e8eaf0; --muted:#9ba1b4; --accent:#800000; --accent-ink:#ffffff; --accent-text:#e0704a; --orange:#cc5500; --danger:#ef6461; }
+:root { --bg:#15171f; --card:#1f222d; --border:#31364a; --text:#e8eaf0; --muted:#9ba1b4; --accent:#650000; --accent-ink:#ffffff; --accent-text:#e0704a; --orange:#cc5500; --danger:#ef6461; }
 [hidden] { display:none !important; }
 * { box-sizing: border-box; }
 body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
@@ -46,4 +46,4 @@ dialog::backdrop { background:rgba(0,0,0,.6); }
 @media (max-width:640px) { th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display:none; } }
 .shares code { color:var(--accent-text); }
 button.link:hover, label.link:hover { color:var(--orange); }
-button:not(.link):not(.danger):not(.secondary):hover, a.button:not(.secondary):hover { background:#9a1a1a; }
+button:not(.link):not(.danger):not(.secondary):hover, a.button:not(.secondary):hover { background:#800000; }
