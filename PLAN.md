@@ -24,7 +24,9 @@ Upload, download, share links, expiry, password downloads, download limits / bur
 - File request links (reverse drop: others upload to you)
 - Trash / soft delete
 
-## Phase 3: Multi-user and hardening
+## Phase 3: Multi-user and hardening (done)
+
+- SSO providers (OIDC) configured inside the app
 
 - More users, RBAC and per-share permissions
 - Storage quotas and an admin dashboard

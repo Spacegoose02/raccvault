@@ -50,9 +50,22 @@ async function copy(text, btn) {
 $$('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
 // ---------- auth & navigation ----------
-function showLogin() {
+async function showLogin() {
   $('#login-view').hidden = false; $('#nav').hidden = true; $('#userbox').hidden = true;
   $$('.view').forEach((v) => (v.hidden = true));
+  const params = new URLSearchParams(location.search);
+  if (params.get('login_error')) {
+    $('#sso-error').textContent = params.get('login_error');
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+  let opts = { password_login: true, providers: [] };
+  try { opts = await (await fetch('/api/auth/options')).json(); } catch (_) {}
+  const box = $('#sso-buttons'); box.replaceChildren();
+  for (const p of opts.providers) {
+    box.append(el('a', { class: 'button sso', href: `/auth/oidc/${encodeURIComponent(p.id)}/login` }, `Sign in with ${p.name}`));
+  }
+  $('#login-form').hidden = !opts.password_login;
+  $('#sso-divider').hidden = !(opts.password_login && opts.providers.length);
 }
 
 async function init() {
@@ -62,6 +75,9 @@ async function init() {
   const u = config.user;
   $('#login-view').hidden = true; $('#nav').hidden = false; $('#userbox').hidden = false;
   $('#username').textContent = u.display_name || u.username;
+  $('#admin-tab').hidden = !u.is_admin;
+  window.RV_ME = u.id;
+  updateUsage();
   // SSO users sign out at the identity provider.
   $('#logout').hidden = u.auth_source === 'proxy' && !config.logout_url;
   route();
@@ -69,12 +85,25 @@ async function init() {
 
 function route() {
   const [view, arg] = location.hash.slice(1).split('/');
-  const v = ['files', 'requests', 'trash'].includes(view) ? view : 'files';
+  let v = ['files', 'requests', 'trash', 'admin'].includes(view) ? view : 'files';
+  if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
   if (v === 'files') { currentFolder = arg || ''; loadFiles(); }
   if (v === 'requests') loadRequests();
   if (v === 'trash') loadTrash();
+  if (v === 'admin') window.RVAdmin.show(arg || 'dashboard');
+}
+
+async function updateUsage() {
+  try { config = { ...config, ...(await api('GET', '/api/me')) }; } catch (_) { return; }
+  const used = config.used_bytes || 0, quota = config.quota_bytes || 0;
+  $('#usage').hidden = false;
+  const fill = $('#usage-fill');
+  fill.className = quota && used / quota > 0.9 ? 'warn' : '';
+  fill.style.width = `${quota ? Math.min(100, (used / quota) * 100) : 0}%`;
+  $('#usage-text').textContent = quota ? `${humanSize(used)} of ${humanSize(quota)} used` : `${humanSize(used)} used`;
+  $('.usage-bar', $('#usage')).hidden = !quota;
 }
 window.addEventListener('hashchange', route);
 $$('.tab').forEach((t) => t.addEventListener('click', () => { location.hash = t.dataset.view; }));
@@ -117,7 +146,7 @@ function sharesBlock(shares) {
 }
 
 function menu(...items) {
-  return el('td', { class: 'actions' }, ...items.flatMap((i) => [i, ' ']));
+  return el('td', { class: 'actions' }, ...items.filter(Boolean).flatMap((i) => [i, ' ']));
 }
 
 function folderRow(d) {
@@ -134,12 +163,21 @@ function folderRow(d) {
 }
 
 function fileRow(f) {
-  const name = f.preview
+  const blocked = f.scan_status === 'infected';
+  const name = f.preview && !blocked
     ? el('button', { class: 'link file-link', onclick: () => openPreview(f) }, f.name)
     : el('span', {}, f.name);
+  const thumb = f.thumb === 1 && !blocked
+    ? el('img', { class: 'thumb', src: `/api/files/${f.id}/thumb?v=${f.sha256.slice(0, 8)}`, alt: '', loading: 'lazy' })
+    : el('span', { class: 'thumb icon' }, blocked ? '⚠️' : '📄');
+  const badges = el('span', { class: 'badges' });
+  if (f.version > 1) badges.append(el('button', { class: 'badge', onclick: () => openVersions(f), title: 'Show versions' }, `v${f.version}`));
+  if (f.scan_status === 'pending') badges.append(el('span', { class: 'badge muted' }, 'scanning…'));
+  if (f.scan_status === 'error') badges.append(el('span', { class: 'badge muted', title: f.scan_detail }, 'scan failed'));
+  if (blocked) badges.append(el('span', { class: 'badge bad', title: f.scan_detail }, `blocked: ${f.scan_detail}`));
   const via = f.request_id ? el('div', { class: 'via muted' }, `received via request${f.uploader ? ` from ${f.uploader}` : ''}`) : null;
   return el('tr', {},
-    el('td', { class: 'name' }, name, via, sharesBlock(f.shares)),
+    el('td', { class: 'name' }, el('div', { class: 'file-line' }, thumb, el('div', {}, el('div', {}, name, badges), via, sharesBlock(f.shares)))),
     el('td', { class: 'nowrap' }, humanSize(f.size)),
     el('td', {}, fmtTime(f.created_at)),
     el('td', {}, fmtTime(f.expires_at)),
@@ -148,7 +186,34 @@ function fileRow(f) {
       el('a', { class: 'button small secondary', href: `/api/files/${f.id}/download` }, 'Download'),
       el('button', { class: 'small secondary', onclick: () => renameItem('files', f) }, 'Rename'),
       el('button', { class: 'small secondary', onclick: () => openMove('files', f) }, 'Move'),
+      el('button', { class: 'small secondary', onclick: () => openVersions(f) }, 'Versions'),
       el('button', { class: 'danger small', onclick: () => trashItem('files', f) }, 'Delete')));
+}
+
+// ---------- versions ----------
+async function openVersions(f) {
+  $('#versions-name').textContent = f.name;
+  const tbody = $('#versions tbody'); tbody.replaceChildren(el('tr', {}, el('td', {}, 'Loading…')));
+  $('#versions-dialog').showModal();
+  let vs;
+  try { vs = await api('GET', `/api/files/${f.id}/versions`); } catch (err) { report(err); return; }
+  tbody.replaceChildren();
+  for (const v of vs) {
+    const dl = v.current ? `/api/files/${f.id}/download` : `/api/versions/${v.id}/download`;
+    tbody.append(el('tr', {},
+      el('td', {}, el('strong', {}, `v${v.version}`), v.current ? el('span', { class: 'badge' }, 'current') : null),
+      el('td', {}, fmtTime(v.created_at), v.uploader ? el('div', { class: 'muted small' }, `from ${v.uploader}`) : null),
+      el('td', { class: 'nowrap' }, humanSize(v.size)),
+      menu(el('a', { class: 'button small secondary', href: dl }, 'Download'),
+        v.current ? null : el('button', { class: 'small', onclick: async () => {
+          await api('POST', `/api/versions/${v.id}/restore`).catch(report); $('#versions-dialog').close(); loadFiles();
+        } }, 'Restore'),
+        v.current ? null : el('button', { class: 'danger small', onclick: async () => {
+          if (!confirm(`Delete version ${v.version} permanently?`)) return;
+          await api('DELETE', `/api/versions/${v.id}`).catch(report); openVersions(f);
+        } }, 'Delete'))));
+  }
+  if (vs.length === 1) tbody.append(el('tr', {}, el('td', { colspan: '4', class: 'muted' }, 'No older versions yet. Uploading a file with the same name into the same folder adds a new version and keeps its share links.')));
 }
 
 function shareRow(sh) {
@@ -318,6 +383,7 @@ async function uploadOne(file, folder, expiry, ui) {
       onRetry: (n) => { ui.label.textContent = `${file.name} · connection lost, retrying (${n})…`; },
     });
     ui.row.remove();
+    updateUsage();
   } catch (err) {
     if (err.message === 'cancelled') return;
     ui.label.textContent = `${file.name}: ${err.message}`; ui.label.className = 'error'; ui.bar.remove();
@@ -397,3 +463,5 @@ $('#empty-trash').addEventListener('click', async () => {
 });
 
 init();
+
+window.RV = { api, el, $, $$, humanSize, fmtTime, report, copy, menu, folderOptions };

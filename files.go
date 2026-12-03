@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -145,8 +144,11 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 	if !ok {
 		return
 	}
-	if a.cfg.MaxUploadBytes > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, a.cfg.MaxUploadBytes+1<<20)
+	if max := a.settings().maxUploadBytes(); max > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)
+	}
+	if !a.checkQuota(w, u.ID, r.ContentLength) {
+		return
 	}
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -181,7 +183,9 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 		httpError(w, http.StatusBadRequest, "no file in upload (field name must be 'file')")
 		return
 	}
-	log.Printf("upload: user=%s files=%d", u.Username, len(saved))
+	for _, s := range saved {
+		a.audit(r, u, "file.upload", s.Name, humanSize(s.Size))
+	}
 	writeJSON(w, http.StatusCreated, saved)
 }
 
@@ -196,8 +200,7 @@ func uploadErr(w http.ResponseWriter, err error) {
 
 func (a *App) discard(files []*File) {
 	for _, f := range files {
-		a.store.deleteFileRow(f.ID)
-		os.Remove(a.filePath(f.ID))
+		a.purgeFile(f.ID)
 	}
 }
 
@@ -218,17 +221,8 @@ func (a *App) saveStream(src io.Reader, filename string, ownerID int64, folderID
 	}
 	name := sanitizeName(filename)
 	f := &File{ID: randomToken(12), OwnerID: ownerID, FolderID: folderID, Name: name, Size: n,
-		SHA256: hex.EncodeToString(h.Sum(nil)), Mime: detectMime(name), CreatedAt: now(), ExpiresAt: expires,
-		Shares: []*Share{}}
-	f.Preview = previewKind(f.Name, f.Mime)
-	if err := os.Rename(tmp.Name(), a.filePath(f.ID)); err != nil {
-		return nil, err
-	}
-	if err := a.store.insertFile(f); err != nil {
-		os.Remove(a.filePath(f.ID))
-		return nil, err
-	}
-	return f, nil
+		SHA256: hex.EncodeToString(h.Sum(nil)), Mime: detectMime(name), CreatedAt: now(), ExpiresAt: expires}
+	return a.commitFile(tmp.Name(), f)
 }
 
 func (a *App) handleUpdateFile(w http.ResponseWriter, r *http.Request, u *User) {
@@ -262,6 +256,11 @@ func (a *App) handleUpdateFile(w http.ResponseWriter, r *http.Request, u *User) 
 		serverError(w, err)
 		return
 	}
+	if name != f.Name {
+		a.audit(r, u, "file.rename", f.Name, "to "+name)
+	} else {
+		a.audit(r, u, "file.move", f.Name, "")
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -274,11 +273,15 @@ func (a *App) handleTrashFile(w http.ResponseWriter, r *http.Request, u *User) {
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "file.trash", f.Name, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *App) handleOwnerDownload(w http.ResponseWriter, r *http.Request, u *User) {
 	if f := a.ownedFile(w, r, u); f != nil {
+		if rng := r.Header.Get("Range"); rng == "" || strings.HasPrefix(rng, "bytes=0-") {
+			a.audit(r, u, "file.download", f.Name, "")
+		}
 		a.serveFile(w, r, f, false)
 	}
 }
@@ -293,7 +296,11 @@ func (a *App) handleOwnerPreview(w http.ResponseWriter, r *http.Request, u *User
 // responses are sandboxed so an uploaded HTML/SVG file can never run script
 // on this origin.
 func (a *App) serveFile(w http.ResponseWriter, r *http.Request, f *File, inline bool) {
-	fh, err := os.Open(a.filePath(f.ID))
+	if f.Scan == "infected" {
+		httpError(w, http.StatusForbidden, "this file was flagged by the malware scanner ("+f.ScanInfo+") and is blocked")
+		return
+	}
+	fh, err := os.Open(a.blobPath(f.SHA256))
 	if err != nil {
 		serverError(w, err)
 		return

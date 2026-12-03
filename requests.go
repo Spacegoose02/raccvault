@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"net/http"
 	"strings"
 )
@@ -53,6 +52,7 @@ func (a *App) handleCreateRequest(w http.ResponseWriter, r *http.Request, u *Use
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "request.create", req.Title, "")
 	writeJSON(w, http.StatusCreated, req)
 }
 
@@ -112,7 +112,7 @@ func (a *App) openRequest(w http.ResponseWriter, r *http.Request, page bool) *Re
 
 func (a *App) handleRequestPage(w http.ResponseWriter, r *http.Request) {
 	if req := a.openRequest(w, r, true); req != nil {
-		a.render(w, "request.html", requestPage{Request: req, MaxBytes: a.cfg.MaxUploadBytes})
+		a.render(w, "request.html", requestPage{Request: req, MaxBytes: a.settings().maxUploadBytes()})
 	}
 }
 
@@ -176,7 +176,7 @@ func (a *App) handleRequestUploadChunk(w http.ResponseWriter, r *http.Request) {
 		}
 		f, err := a.finishUpload(up, sum, &req.ID)
 		if err == nil {
-			log.Printf("request upload: request=%s file=%s size=%d uploader=%q ip=%s", req.ID, f.ID, f.Size, f.Uploader, clientIP(r))
+			a.auditAs(r, 0, f.Uploader, "request.upload", req.Title, f.Name+" ("+humanSize(f.Size)+")")
 		}
 		return f, err
 	})

@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -62,6 +62,7 @@ func (a *App) handleCreateShare(w http.ResponseWriter, r *http.Request, u *User)
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "share.create", a.shareLabel(sh), shareDetail(sh))
 	writeJSON(w, http.StatusCreated, sh)
 }
 
@@ -104,6 +105,7 @@ func (a *App) handleDeleteShare(w http.ResponseWriter, r *http.Request, u *User)
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "share.revoke", a.shareLabel(sh), "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -296,7 +298,7 @@ func (a *App) countDownload(w http.ResponseWriter, r *http.Request, sh *Share, w
 		a.render(w, "share.html", sharePage{Unavailable: "This link has reached its download limit."})
 		return false
 	}
-	log.Printf("share download: share=%s %s ip=%s", sh.ID, what, clientIP(r))
+	a.auditAs(r, 0, "", "share.download", a.shareLabel(sh), what)
 	return true
 }
 
@@ -310,7 +312,11 @@ func (a *App) handleShareDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := a.target(w, r, p)
-	if f == nil || !a.countDownload(w, r, p.Share, "file="+f.ID) {
+	if f != nil && f.Scan == "infected" {
+		a.serveFile(w, r, f, false) // returns the "blocked" error
+		return
+	}
+	if f == nil || !a.countDownload(w, r, p.Share, f.Name) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -340,8 +346,36 @@ func (a *App) handleShareZip(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/s/"+p.Share.Token, http.StatusSeeOther)
 		return
 	}
-	if !a.countDownload(w, r, p.Share, "zip folder="+p.Folder.ID) {
+	if !a.countDownload(w, r, p.Share, "zip") {
 		return
 	}
 	a.streamZip(w, p.Folder)
+}
+
+// shareLabel names what a share points at, for the audit log.
+func (a *App) shareLabel(sh *Share) string {
+	if sh.FileID != nil {
+		if f, _ := a.store.getFile(*sh.FileID); f != nil {
+			return f.Name
+		}
+	} else if sh.FolderID != nil {
+		if d, _ := a.store.getFolder(*sh.FolderID); d != nil {
+			return d.Name + "/"
+		}
+	}
+	return sh.ID
+}
+
+func shareDetail(sh *Share) string {
+	var bits []string
+	if sh.HasPassword {
+		bits = append(bits, "password")
+	}
+	if sh.ExpiresAt != nil {
+		bits = append(bits, "expires")
+	}
+	if sh.MaxDownloads != nil {
+		bits = append(bits, "max "+strconv.FormatInt(*sh.MaxDownloads, 10)+" downloads")
+	}
+	return strings.Join(bits, ", ")
 }

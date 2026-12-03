@@ -16,6 +16,7 @@
     <button class="tab" data-view="files">Files</button>
     <button class="tab" data-view="requests">Requests</button>
     <button class="tab" data-view="trash">Trash</button>
+    <button class="tab" data-view="admin" id="admin-tab" hidden>Admin</button>
   </nav>
   <div id="userbox" hidden><span id="username"></span> <button id="logout" class="link">Log out</button></div>
 </header>
@@ -24,6 +25,9 @@
   <section id="login-view" class="card narrow" hidden>
     <img class="login-logo" src="/static/logo.png" alt="RaccVault" width="128" height="128">
     <h2 class="center">Sign in to RaccVault</h2>
+    <p id="sso-error" class="error center"></p>
+    <div id="sso-buttons" class="sso-buttons"></div>
+    <p id="sso-divider" class="divider" hidden><span>or</span></p>
     <form id="login-form">
       <label>Username <input name="username" autocomplete="username" required></label>
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
@@ -52,6 +56,7 @@
           </select>
         </label>
       </p>
+      <div id="usage" class="usage" hidden><div class="usage-bar"><div id="usage-fill"></div></div><span id="usage-text"></span></div>
       <div id="uploads"></div>
       <p id="empty" class="muted center" hidden>This folder is empty.</p>
       <table id="files">
@@ -90,7 +95,163 @@
       </table>
     </div>
   </section>
+  <section id="admin-view" class="view" hidden>
+    <nav class="subtabs">
+      <button class="subtab" data-sub="dashboard">Dashboard</button>
+      <button class="subtab" data-sub="users">Users</button>
+      <button class="subtab" data-sub="activity">Activity</button>
+      <button class="subtab" data-sub="settings">Settings</button>
+    </nav>
+
+    <div id="sub-dashboard" class="sub" hidden>
+      <div class="stats" id="stats"></div>
+      <div class="card">
+        <h2>Storage</h2>
+        <div class="usage big"><div class="usage-bar"><div id="disk-fill"></div></div><span id="disk-text"></span></div>
+        <p class="muted" id="dedup-text"></p>
+      </div>
+      <div class="card">
+        <h2>Recent uploads</h2>
+        <table id="recent"><tbody></tbody></table>
+      </div>
+    </div>
+
+    <div id="sub-users" class="sub" hidden>
+      <div class="card">
+        <div class="toolbar"><h2>Users</h2><button id="add-user">Add user</button></div>
+        <table id="users">
+          <thead><tr><th>User</th><th>Role</th><th>Sign-in</th><th>Storage</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="sub-activity" class="sub" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <h2>Activity</h2>
+          <div class="filters">
+            <select id="audit-action">
+              <option value="">All activity</option>
+              <option value="login">Sign-ins</option>
+              <option value="file.">Files</option>
+              <option value="share.">Shares and downloads</option>
+              <option value="request.">Request links</option>
+              <option value="user.">Users</option>
+              <option value="settings">Settings</option>
+              <option value="scan.">Malware scans</option>
+            </select>
+            <input id="audit-user" placeholder="Username">
+          </div>
+        </div>
+        <table id="audit">
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>Item</th><th>IP</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="center"><button id="audit-more" class="secondary" hidden>Load older</button></p>
+      </div>
+    </div>
+
+    <div id="sub-settings" class="sub" hidden>
+      <form id="settings-form">
+        <div class="card">
+          <h2>Sign-in</h2>
+          <label class="check"><input type="checkbox" name="password_login"> Allow sign-in with username and password</label>
+          <p class="muted small" id="force-note" hidden>Password sign-in is forced on by the FORCE_PASSWORD_LOGIN environment variable.</p>
+          <h3>Single sign-on providers</h3>
+          <p class="muted small">OpenID Connect providers such as Tinyauth, Pocket ID, Authentik, Authelia, Keycloak or Google. In the provider, set the redirect URI to:
+            <code id="redirect-uri"></code> <button type="button" class="link" id="copy-redirect">copy</button></p>
+          <div id="providers"></div>
+          <button type="button" class="secondary" id="add-provider">Add provider</button>
+
+          <h3>Header SSO (forward auth)</h3>
+          <p class="muted small">For a reverse proxy that signs people in before they reach RaccVault, such as Tinyauth's forward-auth middleware. RaccVault trusts the user header only from the proxy addresses you list.</p>
+          <label class="check"><input type="checkbox" name="fa_enabled"> Trust a user header from my reverse proxy</label>
+          <div class="grid2">
+            <label>User header <input name="fa_header" placeholder="Remote-User"></label>
+            <label>Trusted proxy IPs or ranges <input name="fa_trusted" placeholder="172.18.0.0/16"></label>
+            <label>Admin groups (from Remote-Groups) <input name="fa_admin_groups" placeholder="admins"></label>
+            <label>Logout URL <input name="fa_logout" placeholder="https://auth.example.com/logout"></label>
+          </div>
+          <p class="muted small">Your connection reaches RaccVault from <code id="your-ip"></code>.</p>
+        </div>
+
+        <div class="card">
+          <h2>General</h2>
+          <div class="grid2">
+            <label>Public URL (used in share links) <input name="public_url" placeholder="https://files.example.com"></label>
+            <label>Max upload size, MB (0 = unlimited) <input name="max_upload_mb" type="number" min="0"></label>
+            <label>Default storage quota per user, MB (0 = unlimited) <input name="default_quota_mb" type="number" min="0"></label>
+            <label>Keep trash for, days (0 = forever) <input name="trash_days" type="number" min="0"></label>
+            <label>Old versions to keep per file (0 = unlimited) <input name="max_versions" type="number" min="0"></label>
+            <label>Keep activity log for, days (0 = forever) <input name="audit_days" type="number" min="0"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Malware scanning</h2>
+          <p class="muted small">Scans every upload with ClamAV (for example the <code>clamav/clamav</code> container). Infected files can't be downloaded or shared.</p>
+          <label class="check"><input type="checkbox" name="clam_enabled"> Scan uploads with ClamAV</label>
+          <div class="grid2">
+            <label>clamd address <input name="clam_address" placeholder="clamav:3310"></label>
+            <label>When a file is infected
+              <select name="clam_on_infected"><option value="block">Block it (keep for review)</option><option value="delete">Delete it</option></select>
+            </label>
+          </div>
+          <button type="button" class="secondary" id="test-clam">Test connection</button> <span id="clam-result" class="small"></span>
+        </div>
+
+        <div class="save-bar"><span id="settings-status" class="small"></span><button type="submit">Save settings</button></div>
+      </form>
+    </div>
+  </section>
 </main>
+
+<dialog id="versions-dialog">
+  <div class="dialog-body">
+    <h2>Versions</h2>
+    <p class="muted" id="versions-name"></p>
+    <table id="versions"><tbody></tbody></table>
+    <div class="actions"><button type="button" class="secondary" data-close>Close</button></div>
+  </div>
+</dialog>
+
+<dialog id="user-dialog">
+  <form id="user-form" method="dialog">
+    <h2 id="user-title">Add user</h2>
+    <label>Username <input name="username" required autocomplete="off"></label>
+    <label>Email (used to match SSO sign-ins) <input name="email" type="email" autocomplete="off"></label>
+    <label id="user-password-label">Password (leave empty for SSO only) <input name="password" type="password" autocomplete="new-password" minlength="8"></label>
+    <label>Storage quota, MB <input name="quota_mb" type="number" min="0" placeholder="site default"></label>
+    <label class="check"><input type="checkbox" name="is_admin"> Admin (can manage users and settings)</label>
+    <div class="actions">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="provider-dialog">
+  <form id="provider-form" method="dialog">
+    <h2 id="provider-title">Add provider</h2>
+    <label>Name on the sign-in button <input name="name" required placeholder="Tinyauth"></label>
+    <label>Issuer URL <input name="issuer" required placeholder="https://auth.example.com"></label>
+    <label>Client ID <input name="client_id" required autocomplete="off"></label>
+    <label>Client secret <input name="client_secret" type="password" autocomplete="new-password" id="provider-secret"></label>
+    <label>Extra scopes (optional) <input name="scopes" placeholder="groups"></label>
+    <p class="muted small">openid, profile and email are always asked for.</p>
+    <label>Admin groups (optional) <input name="admin_groups" placeholder="admins"></label>
+    <label class="check"><input type="checkbox" name="auto_create"> Create an account for anyone who signs in with it</label>
+    <p class="muted small">Only turn this on for providers you control. When off, people need an existing account with the same username or email.</p>
+    <label class="check"><input type="checkbox" name="show_on_login" checked> Show on the sign-in page</label>
+    <div class="actions">
+      <button type="button" class="danger" id="provider-delete">Remove</button>
+      <span class="spacer"></span>
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Done</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="share-dialog">
   <form id="share-form" method="dialog">
@@ -161,5 +322,6 @@
 
 <script src="/static/uploader.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/admin.js"></script>
 </body>
 </html>

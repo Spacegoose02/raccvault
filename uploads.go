@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hash"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -46,8 +45,11 @@ func (a *App) startUpload(w http.ResponseWriter, body newUploadReq, ownerID int6
 		httpError(w, http.StatusBadRequest, "name and size are required")
 		return
 	}
-	if a.cfg.MaxUploadBytes > 0 && body.Size > a.cfg.MaxUploadBytes {
-		httpError(w, http.StatusRequestEntityTooLarge, "file is larger than the upload limit")
+	if max := a.settings().maxUploadBytes(); max > 0 && body.Size > max {
+		httpError(w, http.StatusRequestEntityTooLarge, "file is larger than the "+humanSize(max)+" upload limit")
+		return
+	}
+	if !a.checkQuota(w, ownerID, body.Size) {
 		return
 	}
 	state, _ := sha256.New().(encoding.BinaryMarshaler).MarshalBinary()
@@ -176,7 +178,8 @@ func copyChunk(dst io.Writer, h hash.Hash, src io.Reader) (n int64, readErr, wri
 	}
 }
 
-// finishUpload moves a completed upload into place as a file.
+// finishUpload moves a completed upload into place as a file (or as a new
+// version of an existing file with the same name).
 func (a *App) finishUpload(up *Upload, sum string, requestID *string) (*File, error) {
 	f := &File{ID: randomToken(12), OwnerID: up.OwnerID, FolderID: up.FolderID, Name: up.Name, Size: up.Size,
 		SHA256: sum, Mime: detectMime(up.Name), CreatedAt: now(), ExpiresAt: up.ExpiresAt,
@@ -188,17 +191,12 @@ func (a *App) finishUpload(up *Upload, sum string, requestID *string) (*File, er
 			f.FolderID = nil // destination was trashed meanwhile: land in the root
 		}
 	}
-	if err := os.Rename(a.partPath(up.ID), a.filePath(f.ID)); err != nil {
-		return nil, err
-	}
-	if err := a.store.insertFile(f); err != nil {
-		os.Remove(a.filePath(f.ID))
+	file, err := a.commitFile(a.partPath(up.ID), f)
+	if err != nil {
 		return nil, err
 	}
 	a.store.deleteUpload(up.ID)
-	f.Preview = previewKind(f.Name, f.Mime)
-	f.Shares = []*Share{}
-	return f, nil
+	return file, nil
 }
 
 func (a *App) cancelUpload(id string) {
@@ -257,7 +255,11 @@ func (a *App) handleOwnerUploadChunk(w http.ResponseWriter, r *http.Request, u *
 	a.receiveChunk(w, r, up, func(up *Upload, sum string) (*File, error) {
 		f, err := a.finishUpload(up, sum, nil)
 		if err == nil {
-			log.Printf("upload: user=%s file=%s size=%d", u.Username, f.ID, f.Size)
+			detail := humanSize(f.Size)
+			if f.Version > 1 {
+				detail += ", version " + strconv.FormatInt(f.Version, 10)
+			}
+			a.audit(r, u, "file.upload", f.Name, detail)
 		}
 		return f, err
 	})

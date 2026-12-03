@@ -19,15 +19,15 @@ import (
 )
 
 type App struct {
-	cfg       Config
-	store     *Store
-	secret    []byte
-	tmpl      *template.Template
-	limiter   *rateLimiter
-	uploadMu  sync.Map // upload id -> *sync.Mutex
-	trusted   []*net.IPNet
-	adminSet  map[string]bool
-	adminGrps map[string]bool
+	cfg      Config
+	store    *Store
+	secret   []byte
+	tmpl     *template.Template
+	limiter  *rateLimiter
+	uploadMu sync.Map // upload id -> *sync.Mutex
+	sc       settingsCache
+	oidc     oidcCache
+	work     chan struct{} // wakes background workers (scans, thumbnails)
 }
 
 func newApp(cfg Config, store *Store) (*App, error) {
@@ -54,30 +54,13 @@ func newApp(cfg Config, store *Store) (*App, error) {
 		return nil, err
 	}
 	a := &App{cfg: cfg, store: store, secret: secret, tmpl: tmpl, limiter: newRateLimiter(10, time.Minute),
-		adminSet: splitSet(cfg.ProxyAdmins), adminGrps: splitSet(cfg.ProxyAdminGroups)}
-	if cfg.ProxyHeader != "" {
-		for _, c := range strings.Split(cfg.TrustedProxies, ",") {
-			c = strings.TrimSpace(c)
-			if c == "" {
-				continue
-			}
-			if !strings.Contains(c, "/") {
-				if strings.Contains(c, ":") {
-					c += "/128"
-				} else {
-					c += "/32"
-				}
-			}
-			_, n, err := net.ParseCIDR(c)
-			if err != nil {
-				return nil, errors.New("bad TRUSTED_PROXIES entry " + c)
-			}
-			a.trusted = append(a.trusted, n)
-		}
-		if len(a.trusted) == 0 {
-			return nil, errors.New("AUTH_PROXY_HEADER is set but TRUSTED_PROXIES is empty; set it to your reverse proxy's IP or subnet")
-		}
-		log.Printf("forward-auth enabled: header %q from %s", cfg.ProxyHeader, cfg.TrustedProxies)
+		work: make(chan struct{}, 1)}
+	a.oidc.reset()
+	if err := a.loadSettings(); err != nil {
+		return nil, err
+	}
+	if err := a.migrateBlobs(); err != nil {
+		return nil, err
 	}
 	return a, nil
 }
@@ -97,7 +80,11 @@ func hashToken(t string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (a *App) filePath(id string) string { return filepath.Join(a.cfg.DataDir, "files", id) }
+// blobPath is where file content lives: content-addressed by SHA-256, so
+// identical uploads are stored once.
+func (a *App) blobPath(sha string) string {
+	return filepath.Join(a.cfg.DataDir, "blobs", sha[:2], sha)
+}
 func (a *App) partPath(id string) string { return filepath.Join(a.cfg.DataDir, "tmp", "upload-"+id) }
 
 func (a *App) routes() http.Handler {
@@ -107,6 +94,9 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /{$}", a.serveIndex)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
+	mux.HandleFunc("GET /api/auth/options", a.handleAuthOptions)
+	mux.HandleFunc("GET /auth/oidc/{id}/login", a.handleOIDCLogin)
+	mux.HandleFunc("GET /auth/oidc/callback", a.handleOIDCCallback)
 	mux.HandleFunc("POST /api/login", a.handleLogin)
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
@@ -132,6 +122,11 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/uploads/{id}", a.auth(a.handleOwnerUploadChunk))
 	mux.HandleFunc("DELETE /api/uploads/{id}", a.auth(a.handleOwnerCancelUpload))
 
+	mux.HandleFunc("GET /api/files/{id}/thumb", a.auth(a.handleOwnerThumb))
+	mux.HandleFunc("GET /api/files/{id}/versions", a.auth(a.handleListVersions))
+	mux.HandleFunc("GET /api/versions/{id}/download", a.auth(a.handleVersionDownload))
+	mux.HandleFunc("POST /api/versions/{id}/restore", a.auth(a.handleVersionRestore))
+	mux.HandleFunc("DELETE /api/versions/{id}", a.auth(a.handleVersionDelete))
 	mux.HandleFunc("GET /api/trash", a.auth(a.handleListTrash))
 	mux.HandleFunc("POST /api/trash/restore", a.auth(a.handleRestore))
 	mux.HandleFunc("POST /api/trash/purge", a.auth(a.handlePurge))
@@ -139,6 +134,16 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/requests", a.auth(a.handleListRequests))
 	mux.HandleFunc("POST /api/requests", a.auth(a.handleCreateRequest))
 	mux.HandleFunc("DELETE /api/requests/{id}", a.auth(a.handleDeleteRequest))
+
+	mux.HandleFunc("GET /api/admin/settings", a.admin(a.handleGetSettings))
+	mux.HandleFunc("PUT /api/admin/settings", a.admin(a.handlePutSettings))
+	mux.HandleFunc("POST /api/admin/settings/test-clamav", a.admin(a.handleTestClamAV))
+	mux.HandleFunc("GET /api/admin/users", a.admin(a.handleListUsers))
+	mux.HandleFunc("POST /api/admin/users", a.admin(a.handleCreateUser))
+	mux.HandleFunc("PATCH /api/admin/users/{id}", a.admin(a.handleUpdateUser))
+	mux.HandleFunc("DELETE /api/admin/users/{id}", a.admin(a.handleDeleteUser))
+	mux.HandleFunc("GET /api/admin/stats", a.admin(a.handleStats))
+	mux.HandleFunc("GET /api/admin/audit", a.admin(a.handleAudit))
 
 	// Public share links
 	mux.HandleFunc("GET /s/{token}", a.handleSharePage)
@@ -148,6 +153,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /s/{token}/f/{fileID}", a.handleShareDownload)
 	mux.HandleFunc("GET /s/{token}/p/{fileID}", a.handleSharePreview)
 	mux.HandleFunc("GET /s/{token}/zip", a.handleShareZip)
+	mux.HandleFunc("GET /s/{token}/t/{fileID}", a.handleShareThumb)
 
 	// Public file request links
 	mux.HandleFunc("GET /r/{token}", a.handleRequestPage)
@@ -247,7 +253,9 @@ func (a *App) fromTrustedProxy(r *http.Request) bool {
 	if ip == nil {
 		return false
 	}
-	for _, n := range a.trusted {
+	a.sc.mu.RLock()
+	defer a.sc.mu.RUnlock()
+	for _, n := range a.sc.trusted {
 		if n.Contains(ip) {
 			return true
 		}
@@ -255,14 +263,16 @@ func (a *App) fromTrustedProxy(r *http.Request) bool {
 	return false
 }
 
-// currentUser resolves the caller from forward-auth headers (when enabled and
-// coming from a trusted proxy) or from the session cookie.
+// currentUser resolves the caller from header SSO (when enabled and the
+// request comes from a trusted proxy) or from the session cookie.
 func (a *App) currentUser(r *http.Request) (*User, error) {
-	if a.cfg.ProxyHeader != "" && a.fromTrustedProxy(r) {
-		if name := strings.TrimSpace(r.Header.Get(a.cfg.ProxyHeader)); name != "" {
-			admin := a.adminSet[strings.ToLower(name)] || strings.EqualFold(name, a.cfg.AdminUser)
+	fa := a.settings().ForwardAuth
+	if fa.Enabled && a.fromTrustedProxy(r) {
+		if name := strings.TrimSpace(r.Header.Get(fa.Header)); name != "" {
+			admin := false
+			groups := splitSet(fa.AdminGroups)
 			for _, g := range strings.Split(r.Header.Get("Remote-Groups"), ",") {
-				if a.adminGrps[strings.ToLower(strings.TrimSpace(g))] {
+				if groups[strings.ToLower(strings.TrimSpace(g))] {
 					admin = true
 				}
 			}
@@ -274,6 +284,39 @@ func (a *App) currentUser(r *http.Request) (*User, error) {
 		return nil, nil
 	}
 	return a.store.sessionUser(c.Value)
+}
+
+func (a *App) startSession(w http.ResponseWriter, u *User) error {
+	token, err := a.store.createSession(u.ID, a.cfg.SessionTTL)
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
+		Secure: a.cfg.SecureCookies, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(a.cfg.SessionTTL.Seconds()),
+	})
+	return nil
+}
+
+// audit records an action by the signed-in user.
+func (a *App) audit(r *http.Request, u *User, action, target, detail string) {
+	var id int64
+	name := ""
+	if u != nil {
+		id, name = u.ID, u.Username
+	}
+	a.auditAs(r, id, name, action, target, detail)
+}
+
+func (a *App) auditAs(r *http.Request, userID int64, username, action, target, detail string) {
+	ip := ""
+	if r != nil {
+		ip = clientIP(r)
+	}
+	if err := a.store.addAudit(userID, username, ip, action, target, detail); err != nil {
+		log.Printf("audit: %v", err)
+	}
 }
 
 func (a *App) auth(next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
@@ -302,8 +345,8 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusForbidden, "missing X-Requested-With header")
 		return
 	}
-	if a.cfg.DisableLocalLogin {
-		httpError(w, http.StatusForbidden, "password sign-in is disabled; sign in through SSO")
+	if !a.settings().PasswordLogin {
+		httpError(w, http.StatusForbidden, "password sign-in is turned off; use single sign-on")
 		return
 	}
 	if !a.limiter.allow("login:" + clientIP(r)) {
@@ -321,20 +364,15 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil {
+		a.auditAs(r, 0, body.Username, "login.failed", "password", "")
 		httpError(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
-	token, err := a.store.createSession(u.ID, a.cfg.SessionTTL)
-	if err != nil {
+	if err := a.startSession(w, u); err != nil {
 		serverError(w, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
-		Secure: a.cfg.SecureCookies, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(a.cfg.SessionTTL.Seconds()),
-	})
-	log.Printf("login: user=%s ip=%s", u.Username, clientIP(r))
+	a.audit(r, u, "login", "password", "")
 	writeJSON(w, http.StatusOK, u)
 }
 
@@ -347,9 +385,12 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleMe(w http.ResponseWriter, r *http.Request, u *User) {
+	s := a.settings()
+	used, _ := a.store.usedBytes(u.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user": u, "public_url": a.cfg.PublicURL, "max_upload_bytes": a.cfg.MaxUploadBytes,
-		"logout_url": a.cfg.ProxyLogoutURL, "chunk_bytes": a.cfg.ChunkBytes, "trash_days": a.cfg.TrashDays,
+		"user": u, "public_url": s.PublicURL, "max_upload_bytes": s.maxUploadBytes(),
+		"logout_url": s.ForwardAuth.LogoutURL, "chunk_bytes": a.cfg.ChunkBytes, "trash_days": s.TrashDays,
+		"used_bytes": used, "quota_bytes": a.quotaBytes(u),
 	})
 }
 

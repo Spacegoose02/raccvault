@@ -21,7 +21,9 @@ services:
       CLEANUP_INTERVAL: 10m
       TRASH_DAYS: "30"
       UPLOAD_CHUNK_MB: "16"
-      # SSO via Tinyauth / forward auth (see README). Leave AUTH_PROXY_HEADER empty to disable.
+      # SSO, quotas and the rest are set in the app under Admin > Settings.
+      # The values below only seed those settings on first start.
+      # FORCE_PASSWORD_LOGIN: "true"   # rescue switch if you lock yourself out
       AUTH_PROXY_HEADER: ""
       TRUSTED_PROXIES: ""
       AUTH_PROXY_ADMIN_GROUPS: ""

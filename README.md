@@ -14,7 +14,14 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages
 - **File request links**: send someone a link and they can upload into one of your folders without an account (optional file limit and expiry)
 - **Trash**: deletes go to the trash first; restore or delete forever. Auto-emptied after 30 days (configurable)
-- **SSO** via Tinyauth (or any forward-auth proxy: Authelia, Authentik, oauth2-proxy), plus local username/password
+- **SSO set up inside the app**: add Tinyauth, Google, Authentik, Pocket ID or any OpenID Connect provider under Admin, Settings and get a "Sign in with ..." button. Header SSO (forward auth) is there too, plus local username/password
+- **Users and quotas**: add, disable or delete users, make them admins, and give each one a storage quota (or a site-wide default)
+- **Admin dashboard** with disk space, storage used, users, shares and recent uploads
+- **Activity log** of sign-ins, uploads, downloads, shares, deletes and settings changes, with filters
+- **File versions**: uploading a file with the same name in the same folder keeps the old one as a version you can download or restore. Share links keep working and serve the newest version
+- **Deduplication**: identical files are stored once on disk
+- **Thumbnails** for images in the file list
+- **Malware scanning** with ClamAV (optional): infected files are blocked or deleted
 - Optional auto-delete of a file after a set time, and a background cleanup worker
 - Login, share-password and request-upload rate limiting
 - SHA-256 for every file, shown on share pages and sent as `X-Checksum-SHA256`
@@ -42,24 +49,47 @@ Open `http://<unraid-ip>:8080` and sign in as `admin`.
 
 Set `PUBLIC_URL=https://files.example.com` so share links use your domain, and `SECURE_COOKIES=true` once it is served over HTTPS. Uploads are sent in 16 MB chunks, so the proxy's body size limit only needs to be above that (nginx / SWAG / NPM: `client_max_body_size 32m;` or `0`). Upgrading from an older version migrates the database automatically on start; back up `/data` first if you like.
 
-## SSO with Tinyauth
+## Settings live in the app
 
-RaccVault trusts the `Remote-User` header that Tinyauth adds after a successful login. Users are created automatically on first visit.
+Sign in as an admin and open **Admin, Settings**. Sign-in methods, SSO providers, quotas, trash and version limits, log retention and malware scanning are all set there and saved in the database. The environment variables below only seed those settings the very first time RaccVault starts; after that the app's own settings win.
 
-1. Put RaccVault behind your reverse proxy with the Tinyauth forward-auth middleware, and make the proxy pass `Remote-User`, `Remote-Email`, `Remote-Name` and `Remote-Groups` through (see the [Tinyauth headers docs](https://tinyauth.app/docs/reference/headers/)).
-2. Let share links, request links and static assets through **without** login, or outside people can't open them. With Tinyauth labels:
-   ```
-   tinyauth.apps.raccvault.path.allow: ^/(s|r|static)/
-   ```
-3. Set these on the RaccVault container:
-   ```
-   AUTH_PROXY_HEADER=Remote-User
-   TRUSTED_PROXIES=172.18.0.0/16        # your proxy's IP or Docker network, nothing wider
-   AUTH_PROXY_ADMIN_GROUPS=admins       # optional
-   AUTH_LOGOUT_URL=https://auth.example.com/logout   # optional
-   ```
+Locked yourself out? Start the container once with `FORCE_PASSWORD_LOGIN=true` to bring back the username and password form, fix the setting, then remove it.
 
-`TRUSTED_PROXIES` matters: RaccVault only believes the header when the request comes from those addresses, so anyone who can reach port 8080 directly can't pretend to be someone else. Don't publish the container port to your LAN when using SSO, or keep `TRUSTED_PROXIES` to the proxy's exact IP. `DISABLE_PASSWORD_LOGIN=true` turns off the local login form entirely.
+## SSO with Tinyauth (OpenID Connect)
+
+1. In Tinyauth, create an OIDC client (see the [Tinyauth OIDC docs](https://tinyauth.app/docs/guides/oidc/)). Set its trusted redirect URI to the one shown in RaccVault's Settings, which is `https://files.example.com/auth/oidc/callback` (your `PUBLIC_URL` plus `/auth/oidc/callback`).
+2. In RaccVault, go to **Admin, Settings, Sign-in** and click **Add provider**:
+   - **Name on the sign-in button**: `Tinyauth`
+   - **Issuer URL**: your Tinyauth address, for example `https://auth.example.com`
+   - **Client ID** and **Client secret**: from step 1
+   - **Extra scopes**: `groups` if you want admin rights from a group
+   - **Admin groups**: for example `admins` (optional)
+   - **Create an account for anyone who signs in with it**: on to let any Tinyauth user in, off to only allow people who already have a RaccVault account with the same username or email
+   - **Show on the sign-in page**
+3. Save. The sign-in page now has a **Sign in with Tinyauth** button. Once it works you can turn off password sign-in in the same screen.
+
+The same works for Google, Authentik, Authelia, Keycloak, Pocket ID and other OIDC providers. Client secrets are never sent back to the browser; leave the field empty when editing to keep the stored one.
+
+### Header SSO (forward auth)
+
+If you'd rather keep Tinyauth as forward auth in front of the whole app, turn on **Header SSO** in Settings. RaccVault then trusts the `Remote-User` header, but only from the trusted proxy IPs or CIDRs you enter (keep that to your proxy, nothing wider). Let share links, request links and static assets through without login, or outside people can't open them:
+
+```
+tinyauth.apps.raccvault.path.allow: ^/(s|r|static)/
+```
+
+## Malware scanning (ClamAV)
+
+Run a ClamAV container next to RaccVault, for example:
+
+```yaml
+  clamav:
+    image: clamav/clamav:stable
+    container_name: clamav
+    restart: unless-stopped
+```
+
+Then in **Admin, Settings, Malware scanning** turn it on, set the address to `clamav:3310` (or `<unraid ip>:3310`), and click **Test** to send the harmless EICAR test file. New uploads are scanned in the background; infected files are blocked from download or deleted, depending on the setting.
 
 ## API for scripts
 
@@ -74,11 +104,13 @@ The web UI uses the resumable protocol: `POST /api/uploads` with `{"name","size"
 
 ## Configuration
 
+These seed the in-app settings on first start only, except where noted.
+
 | Variable | Default | Notes |
 |---|---|---|
 | `ADMIN_USER` | `admin` | Created on first start |
 | `ADMIN_PASSWORD` | random, printed in the log | Setting it on a later start resets the password |
-| `DATA_DIR` | `/data` | SQLite database plus `files/` and `tmp/` |
+| `DATA_DIR` | `/data` | SQLite database plus `blobs/`, `thumbs/` and `tmp/` |
 | `LISTEN_ADDR` | `:8080` | |
 | `PUBLIC_URL` | empty (uses the browser's address) | Base URL for share links |
 | `MAX_UPLOAD_MB` | `0` (unlimited) | |
@@ -93,6 +125,7 @@ The web UI uses the resumable protocol: `POST /api/uploads` with `{"name","size"
 | `AUTH_PROXY_ADMIN_GROUPS` | empty | Comma-separated groups (from `Remote-Groups`) that are admins |
 | `AUTH_LOGOUT_URL` | empty | Where "Log out" sends SSO users |
 | `DISABLE_PASSWORD_LOGIN` | `false` | Turn off the local username/password form |
+| `FORCE_PASSWORD_LOGIN` | `false` | Every start: rescue switch that turns the password form back on |
 
 ## Development
 

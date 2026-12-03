@@ -33,8 +33,12 @@ func (a *App) cleanup() {
 		a.purgeFile(id)
 	}
 	var trashFolders, trashFiles []string
-	if a.cfg.TrashDays > 0 {
-		before := time.Now().AddDate(0, 0, -a.cfg.TrashDays).Unix()
+	s := a.settings()
+	if s.AuditDays > 0 {
+		a.store.purgeAudit(time.Now().AddDate(0, 0, -s.AuditDays).Unix())
+	}
+	if s.TrashDays > 0 {
+		before := time.Now().AddDate(0, 0, -s.TrashDays).Unix()
 		if trashFolders, trashFiles, err = a.store.expiredTrash(before); err != nil {
 			log.Printf("cleanup trash: %v", err)
 		}

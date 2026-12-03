@@ -85,7 +85,7 @@ func loadConfig() Config {
 
 func main() {
 	cfg := loadConfig()
-	for _, d := range []string{"files", "tmp"} {
+	for _, d := range []string{"blobs", "thumbs", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o750); err != nil {
 			log.Fatalf("create data dir: %v", err)
 		}
@@ -108,6 +108,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go app.cleanupLoop(ctx)
+	go app.workerLoop(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

@@ -250,19 +250,25 @@ type User struct {
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
 	AuthSource  string `json:"auth_source"`
+	QuotaMB     *int64 `json:"quota_mb"` // nil = site default, 0 = unlimited
+	Disabled    bool   `json:"disabled"`
+	CreatedAt   int64  `json:"created_at"`
+	HasPassword bool   `json:"has_password"`
 }
 
-const userCols = `u.id, u.username, u.is_admin, u.email, u.display_name, u.auth_source`
+const userCols = `u.id, u.username, u.is_admin, u.email, u.display_name, u.auth_source, u.quota_mb, u.disabled, u.created_at, u.password_hash!='!'`
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.Email, &u.DisplayName, &u.AuthSource)
+	var q sql.NullInt64
+	err := sc.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.Email, &u.DisplayName, &u.AuthSource, &q, &u.Disabled, &u.CreatedAt, &u.HasPassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	u.QuotaMB = ptrInt(q)
 	return &u, nil
 }
 
@@ -299,9 +305,7 @@ func (s *Store) ensureAdmin(username, password string) error {
 
 func (s *Store) checkPassword(username, password string) (*User, error) {
 	var hash string
-	var u User
-	err := s.db.QueryRow(`SELECT `+userCols+`, u.password_hash FROM users u WHERE u.username=?`, username).
-		Scan(&u.ID, &u.Username, &u.IsAdmin, &u.Email, &u.DisplayName, &u.AuthSource, &hash)
+	err := s.db.QueryRow(`SELECT u.password_hash FROM users u WHERE u.username=? COLLATE NOCASE AND u.disabled=0`, username).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Spend similar time as a real check to avoid user enumeration by timing.
 		_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWX4Z2Pd6QZ0OQx1BYpZSm3E0u1u"), []byte(password))
@@ -313,7 +317,7 @@ func (s *Store) checkPassword(username, password string) (*User, error) {
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return nil, nil
 	}
-	return &u, nil
+	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users u WHERE u.username=? COLLATE NOCASE`, username))
 }
 
 // upsertProxyUser finds or creates a user authenticated by a trusted
@@ -330,7 +334,11 @@ func (s *Store) upsertProxyUser(username, email, name string, admin bool) (*User
 	if err != nil {
 		return nil, err
 	}
-	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users u WHERE u.username=?`, username))
+	u, err := scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users u WHERE u.username=?`, username))
+	if err == nil && u != nil && u.Disabled {
+		return nil, errDisabled
+	}
+	return u, err
 }
 
 func (s *Store) createSession(userID int64, ttl time.Duration) (string, error) {
@@ -342,7 +350,7 @@ func (s *Store) createSession(userID int64, ttl time.Duration) (string, error) {
 
 func (s *Store) sessionUser(token string) (*User, error) {
 	return scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM sessions s JOIN users u ON u.id=s.user_id
-		WHERE s.token_hash=? AND s.expires_at>?`, hashToken(token), now()))
+		WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0`, hashToken(token), now()))
 }
 
 func (s *Store) deleteSession(token string) error {
@@ -366,17 +374,21 @@ type File struct {
 	RequestID *string  `json:"request_id,omitempty"`
 	Uploader  string   `json:"uploader,omitempty"`
 	Preview   string   `json:"preview"`
+	Version   int64    `json:"version"`
+	Scan      string   `json:"scan_status"`
+	ScanInfo  string   `json:"scan_detail,omitempty"`
+	Thumb     int      `json:"thumb"`
 	Path      string   `json:"path,omitempty"` // relative path inside a shared folder
 	Shares    []*Share `json:"shares"`
 }
 
-const fileCols = `f.id, f.owner_id, f.folder_id, f.name, f.size, f.sha256, f.mime, f.created_at, f.expires_at, f.deleted_at, f.request_id, f.uploader`
+const fileCols = `f.id, f.owner_id, f.folder_id, f.name, f.size, f.sha256, f.mime, f.created_at, f.expires_at, f.deleted_at, f.request_id, f.uploader, f.version, f.scan_status, f.scan_detail, f.thumb`
 
 func scanFile(sc interface{ Scan(...any) error }) (*File, error) {
 	var f File
 	var folder, req sql.NullString
 	var exp, del sql.NullInt64
-	if err := sc.Scan(&f.ID, &f.OwnerID, &folder, &f.Name, &f.Size, &f.SHA256, &f.Mime, &f.CreatedAt, &exp, &del, &req, &f.Uploader); err != nil {
+	if err := sc.Scan(&f.ID, &f.OwnerID, &folder, &f.Name, &f.Size, &f.SHA256, &f.Mime, &f.CreatedAt, &exp, &del, &req, &f.Uploader, &f.Version, &f.Scan, &f.ScanInfo, &f.Thumb); err != nil {
 		return nil, err
 	}
 	if folder.Valid {
@@ -400,8 +412,11 @@ func (s *Store) insertFile(f *File) error {
 	if f.FolderID != nil {
 		folder = *f.FolderID
 	}
-	_, err := s.db.Exec(`INSERT INTO files(id,owner_id,folder_id,name,size,sha256,mime,created_at,expires_at,request_id,uploader) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		f.ID, f.OwnerID, folder, f.Name, f.Size, f.SHA256, f.Mime, f.CreatedAt, nullInt(f.ExpiresAt), req, f.Uploader)
+	if f.Version == 0 {
+		f.Version = 1
+	}
+	_, err := s.db.Exec(`INSERT INTO files(id,owner_id,folder_id,name,size,sha256,mime,created_at,expires_at,request_id,uploader,version,scan_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.OwnerID, folder, f.Name, f.Size, f.SHA256, f.Mime, f.CreatedAt, nullInt(f.ExpiresAt), req, f.Uploader, f.Version, f.Scan)
 	return err
 }
 
@@ -634,22 +649,24 @@ func (s *Store) treeFiles(folderID string) ([]*File, error) {
 	out := []*File{}
 	for rows.Next() {
 		var path string
-		var f File
-		var folder, req sql.NullString
-		var exp, del sql.NullInt64
-		if err := rows.Scan(&path, &f.ID, &f.OwnerID, &folder, &f.Name, &f.Size, &f.SHA256, &f.Mime, &f.CreatedAt, &exp, &del, &req, &f.Uploader); err != nil {
+		f, err := scanFile(prefixScanner{rows, &path})
+		if err != nil {
 			return nil, err
 		}
-		if folder.Valid {
-			f.FolderID = &folder.String
-		}
-		f.ExpiresAt = ptrInt(exp)
 		f.Path = path + f.Name
-		f.Preview = previewKind(f.Name, f.Mime)
-		f.Shares = []*Share{}
-		out = append(out, &f)
+		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// prefixScanner scans one leading column into dst, then the rest as usual.
+type prefixScanner struct {
+	rows *sql.Rows
+	dst  any
+}
+
+func (p prefixScanner) Scan(dest ...any) error {
+	return p.rows.Scan(append([]any{p.dst}, dest...)...)
 }
 
 // allTreeFileIDs returns every file id under folderID, including trashed

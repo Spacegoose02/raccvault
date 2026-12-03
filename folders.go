@@ -52,6 +52,7 @@ func (a *App) handleCreateFolder(w http.ResponseWriter, r *http.Request, u *User
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "folder.create", d.Name, "")
 	writeJSON(w, http.StatusCreated, d)
 }
 
@@ -111,6 +112,7 @@ func (a *App) handleTrashFolder(w http.ResponseWriter, r *http.Request, u *User)
 		serverError(w, err)
 		return
 	}
+	a.audit(r, u, "folder.trash", d.Name, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -151,7 +153,10 @@ func (a *App) streamZip(w http.ResponseWriter, d *Folder) {
 			log.Printf("zip: %v", err)
 			return
 		}
-		fh, err := os.Open(a.filePath(f.ID))
+		if f.Scan == "infected" {
+			continue
+		}
+		fh, err := os.Open(a.blobPath(f.SHA256))
 		if err != nil {
 			log.Printf("zip open %s: %v", f.ID, err)
 			continue
@@ -173,7 +178,7 @@ func (a *App) handleListTrash(w http.ResponseWriter, r *http.Request, u *User) {
 		serverError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folders": folders, "files": files, "trash_days": a.cfg.TrashDays})
+	writeJSON(w, http.StatusOK, map[string]any{"folders": folders, "files": files, "trash_days": a.settings().TrashDays})
 }
 
 type trashItems struct {
@@ -191,11 +196,13 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request, u *User) {
 	for _, id := range body.Folders {
 		if d, err := a.store.getFolder(id); err == nil && d != nil && (d.OwnerID == u.ID || u.IsAdmin) {
 			a.store.restoreFolder(id)
+			a.audit(r, u, "folder.restore", d.Name, "")
 		}
 	}
 	for _, id := range body.Files {
 		if f, err := a.store.getFile(id); err == nil && f != nil && (f.OwnerID == u.ID || u.IsAdmin) {
 			a.store.restoreFile(id)
+			a.audit(r, u, "file.restore", f.Name, "")
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -224,23 +231,31 @@ func (a *App) handlePurge(w http.ResponseWriter, r *http.Request, u *User) {
 	for _, id := range body.Folders {
 		if d, err := a.store.getFolder(id); err == nil && d != nil && d.DeletedAt != nil && (d.OwnerID == u.ID || u.IsAdmin) {
 			a.purgeFolder(id)
+			a.audit(r, u, "folder.purge", d.Name, "")
 		}
 	}
 	for _, id := range body.Files {
 		if f, err := a.store.getFile(id); err == nil && f != nil && f.DeletedAt != nil && (f.OwnerID == u.ID || u.IsAdmin) {
 			a.purgeFile(id)
+			a.audit(r, u, "file.purge", f.Name, "")
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *App) purgeFile(id string) {
+	f, err := a.store.getFile(id)
+	if err != nil || f == nil {
+		return
+	}
+	shas, _ := a.store.versionSHAs(id)
 	if err := a.store.deleteFileRow(id); err != nil {
 		log.Printf("purge file %s: %v", id, err)
 		return
 	}
-	if err := os.Remove(a.filePath(id)); err != nil && !os.IsNotExist(err) {
-		log.Printf("remove %s: %v", id, err)
+	a.releaseBlob(f.SHA256)
+	for _, sha := range shas {
+		a.releaseBlob(sha)
 	}
 }
 
@@ -251,13 +266,10 @@ func (a *App) purgeFolder(id string) {
 		log.Printf("purge folder %s: %v", id, err)
 		return
 	}
-	if err := a.store.deleteFolderRow(id); err != nil { // cascades to subfolders, files, shares
-		log.Printf("purge folder %s: %v", id, err)
-		return
-	}
 	for _, fid := range ids {
-		if err := os.Remove(a.filePath(fid)); err != nil && !os.IsNotExist(err) {
-			log.Printf("remove %s: %v", fid, err)
-		}
+		a.purgeFile(fid)
+	}
+	if err := a.store.deleteFolderRow(id); err != nil { // cascades to subfolders and shares
+		log.Printf("purge folder %s: %v", id, err)
 	}
 }

@@ -1,0 +1,174 @@
+package main
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+// ---------- users ----------
+
+type userRow struct {
+	*User
+	UsedBytes  int64 `json:"used_bytes"`
+	Files      int64 `json:"files"`
+	QuotaBytes int64 `json:"quota_bytes"`
+}
+
+func (a *App) handleListUsers(w http.ResponseWriter, r *http.Request, u *User) {
+	users, err := a.store.listUsers()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	usage, err := a.store.usageByUser()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	out := []userRow{}
+	for _, x := range users {
+		row := userRow{User: x, QuotaBytes: a.quotaBytes(x)}
+		if us := usage[x.ID]; us != nil {
+			row.UsedBytes, row.Files = us.Bytes, us.Files
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request, u *User) {
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Email    string `json:"email"`
+		IsAdmin  bool   `json:"is_admin"`
+		QuotaMB  *int64 `json:"quota_mb"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	body.Username = strings.TrimSpace(body.Username)
+	if !validName(body.Username) || strings.ContainsAny(body.Username, " @") {
+		httpError(w, http.StatusBadRequest, "username can't be empty or contain spaces, @ or slashes")
+		return
+	}
+	if body.Password != "" && len(body.Password) < 8 {
+		httpError(w, http.StatusBadRequest, "password must be at least 8 characters (or leave it empty for SSO-only accounts)")
+		return
+	}
+	if body.QuotaMB != nil && *body.QuotaMB < 0 {
+		body.QuotaMB = nil
+	}
+	nu, err := a.store.createUser(body.Username, body.Password, strings.TrimSpace(body.Email), body.IsAdmin, body.QuotaMB)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.audit(r, u, "user.create", nu.Username, map[bool]string{true: "admin", false: "user"}[nu.IsAdmin])
+	writeJSON(w, http.StatusCreated, nu)
+}
+
+func (a *App) targetUser(w http.ResponseWriter, r *http.Request) *User {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	t, err := a.store.getUser(id)
+	if err != nil {
+		serverError(w, err)
+		return nil
+	}
+	if t == nil {
+		httpError(w, http.StatusNotFound, "user not found")
+	}
+	return t
+}
+
+func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) {
+	t := a.targetUser(w, r)
+	if t == nil {
+		return
+	}
+	var up userUpdate
+	if err := decodeJSON(r, &up); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if t.ID == u.ID && ((up.IsAdmin != nil && !*up.IsAdmin) || (up.Disabled != nil && *up.Disabled)) {
+		httpError(w, http.StatusBadRequest, "you can't remove your own admin role or disable yourself")
+		return
+	}
+	if up.Password != nil && *up.Password != "" && len(*up.Password) < 8 {
+		httpError(w, http.StatusBadRequest, "password must be at least 8 characters")
+		return
+	}
+	if err := a.store.updateUser(t.ID, up); err != nil {
+		serverError(w, err)
+		return
+	}
+	var changes []string
+	if up.IsAdmin != nil {
+		changes = append(changes, map[bool]string{true: "made admin", false: "admin removed"}[*up.IsAdmin])
+	}
+	if up.Disabled != nil {
+		changes = append(changes, map[bool]string{true: "disabled", false: "enabled"}[*up.Disabled])
+	}
+	if up.QuotaMB != nil {
+		changes = append(changes, "quota changed")
+	}
+	if up.Password != nil && *up.Password != "" {
+		changes = append(changes, "password reset")
+	}
+	a.audit(r, u, "user.update", t.Username, strings.Join(changes, ", "))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) handleDeleteUser(w http.ResponseWriter, r *http.Request, u *User) {
+	t := a.targetUser(w, r)
+	if t == nil {
+		return
+	}
+	if t.ID == u.ID {
+		httpError(w, http.StatusBadRequest, "you can't delete your own account")
+		return
+	}
+	ids, err := a.store.userFileIDs(t.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for _, id := range ids {
+		a.purgeFile(id)
+	}
+	if err := a.store.deleteUser(t.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	a.audit(r, u, "user.delete", t.Username, strconv.Itoa(len(ids))+" files deleted")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------- dashboard ----------
+
+func (a *App) handleStats(w http.ResponseWriter, r *http.Request, u *User) {
+	st, err := a.store.stats()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	free, total := diskSpace(a.cfg.DataDir)
+	recent, _ := a.store.listAudit(0, "file.upload", "", 8)
+	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "disk_free": free, "disk_total": total, "recent_uploads": recent})
+}
+
+// ---------- audit log ----------
+
+func (a *App) handleAudit(w http.ResponseWriter, r *http.Request, u *User) {
+	q := r.URL.Query()
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	entries, err := a.store.listAudit(before, q.Get("action"), q.Get("user"), 100)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
