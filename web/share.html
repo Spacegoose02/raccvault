@@ -6,10 +6,12 @@
 <meta name="robots" content="noindex">
 <title>{{if .File}}{{.File.Name}} · {{end}}Pawload</title>
 <link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="/static/favicon.svg">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#15171f">
 </head>
 <body>
-<header><h1>Pawload</h1></header>
+<header><a class="brand" href="/"><img src="/static/logo.png" alt="" width="36" height="36"><span>Paw<b>load</b></span></a></header>
 <main>
 <section class="card narrow center">
 {{if .Unavailable}}

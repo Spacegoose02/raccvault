@@ -5,17 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pawload</title>
 <link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="/static/favicon.svg">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#15171f">
 </head>
 <body>
 <header>
-  <h1>Pawload</h1>
+  <a class="brand" href="/"><img src="/static/logo.png" alt="" width="36" height="36"><span>Paw<b>load</b></span></a>
   <div id="userbox" hidden><span id="username"></span> <button id="logout" class="link">Log out</button></div>
 </header>
 
 <main>
   <section id="login-view" class="card narrow" hidden>
-    <h2>Sign in</h2>
+    <img class="login-logo" src="/static/logo.png" alt="Pawload" width="128" height="128">
+    <h2 class="center">Sign in to Pawload</h2>
     <form id="login-form">
       <label>Username <input name="username" autocomplete="username" required></label>
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>

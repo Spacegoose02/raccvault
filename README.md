@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Pawload logo" width="200"></p>
+
 # Pawload
 
 Self-hosted file sharing for Docker / Unraid. Upload files, then hand out share links that can expire, need a password, or stop working after N downloads.
