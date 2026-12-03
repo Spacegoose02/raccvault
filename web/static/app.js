@@ -1,8 +1,11 @@
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
-let config = { public_url: '', max_upload_bytes: 0 };
-let currentFile = null;
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let config = { public_url: '', max_upload_bytes: 0, logout_url: '', trash_days: 30 };
+let currentFolder = '';
+let allFolders = [];
 
+// ---------- helpers ----------
 async function api(method, path, body) {
   const opts = { method, headers: { 'X-Requested-With': 'raccvault' }, credentials: 'same-origin' };
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -19,9 +22,10 @@ async function api(method, path, body) {
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'class') e.className = v;
-    else e.setAttribute(k, v);
+    else e.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children) if (c != null) e.append(c);
   return e;
@@ -33,22 +37,48 @@ function humanSize(n) {
   return i === 0 ? `${n} B` : `${n.toFixed(1)} ${u[i]}`;
 }
 const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString() : 'never');
-const shareURL = (sh) => `${config.public_url || location.origin}/s/${sh.token}`;
+const baseURL = () => config.public_url || location.origin;
 const nowSec = () => Date.now() / 1000;
+const report = (err) => { if (err.message !== 'not logged in') alert(err.message); };
 
-function showLogin() { $('#login-view').hidden = false; $('#app-view').hidden = true; $('#userbox').hidden = true; }
-function showApp(user) {
-  $('#login-view').hidden = true; $('#app-view').hidden = false; $('#userbox').hidden = false;
-  $('#username').textContent = user.username;
-  loadFiles();
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'copied'; }
+  catch (_) { prompt('Copy this link:', text); }
+  setTimeout(() => (btn.textContent = 'copy'), 1500);
+}
+
+$$('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+
+// ---------- auth & navigation ----------
+function showLogin() {
+  $('#login-view').hidden = false; $('#nav').hidden = true; $('#userbox').hidden = true;
+  $$('.view').forEach((v) => (v.hidden = true));
 }
 
 async function init() {
   try {
-    const me = await api('GET', '/api/me');
-    config = me; showApp(me.user);
-  } catch (_) { showLogin(); }
+    config = await api('GET', '/api/me');
+  } catch (_) { showLogin(); return; }
+  const u = config.user;
+  $('#login-view').hidden = true; $('#nav').hidden = false; $('#userbox').hidden = false;
+  $('#username').textContent = u.display_name || u.username;
+  // SSO users sign out at the identity provider.
+  $('#logout').hidden = u.auth_source === 'proxy' && !config.logout_url;
+  route();
 }
+
+function route() {
+  const [view, arg] = location.hash.slice(1).split('/');
+  const v = ['files', 'requests', 'trash'].includes(view) ? view : 'files';
+  $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
+  if (v === 'files') { currentFolder = arg || ''; loadFiles(); }
+  if (v === 'requests') loadRequests();
+  if (v === 'trash') loadTrash();
+}
+window.addEventListener('hashchange', route);
+$$('.tab').forEach((t) => t.addEventListener('click', () => { location.hash = t.dataset.view; }));
+const openFolder = (id) => { location.hash = id ? `files/${id}` : 'files'; };
 
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -60,28 +90,65 @@ $('#login-form').addEventListener('submit', async (e) => {
   } catch (err) { $('#login-error').textContent = err.message; }
 });
 
-$('#logout').addEventListener('click', async () => { await api('POST', '/api/logout').catch(() => {}); showLogin(); });
+$('#logout').addEventListener('click', async () => {
+  await api('POST', '/api/logout').catch(() => {});
+  if (config.user && config.user.auth_source === 'proxy' && config.logout_url) { location.href = config.logout_url; return; }
+  showLogin();
+});
 
-// ---------- files ----------
+// ---------- files view ----------
 async function loadFiles() {
-  const files = await api('GET', '/api/files');
+  let data;
+  try { data = await api('GET', `/api/browse${currentFolder ? `?folder=${encodeURIComponent(currentFolder)}` : ''}`); }
+  catch (err) { if (currentFolder) { openFolder(''); } report(err); return; }
+  const crumbs = $('#crumbs'); crumbs.replaceChildren(el('a', { href: '#files' }, 'Files'));
+  for (const c of data.breadcrumbs) crumbs.append(el('span', { class: 'sep' }, '/'), el('a', { href: `#files/${c.id}` }, c.name));
   const tbody = $('#files tbody'); tbody.replaceChildren();
-  $('#empty').hidden = files.length > 0; $('#files').hidden = files.length === 0;
-  for (const f of files) tbody.append(fileRow(f));
+  for (const d of data.folders) tbody.append(folderRow(d));
+  for (const f of data.files) tbody.append(fileRow(f));
+  const empty = !data.folders.length && !data.files.length;
+  $('#empty').hidden = !empty; $('#files').hidden = empty;
+}
+
+function sharesBlock(shares) {
+  const box = el('div', { class: 'shares' });
+  for (const sh of shares) box.append(shareRow(sh));
+  return box;
+}
+
+function menu(...items) {
+  return el('td', { class: 'actions' }, ...items.flatMap((i) => [i, ' ']));
+}
+
+function folderRow(d) {
+  return el('tr', {},
+    el('td', { class: 'name' },
+      el('a', { href: `#files/${d.id}`, class: 'folder-link' }, '📁 ', d.name), sharesBlock(d.shares)),
+    el('td', {}, '—'), el('td', {}, fmtTime(d.created_at)), el('td', {}, ''),
+    menu(
+      el('button', { class: 'small', onclick: () => openShare('folders', d.id, d.name) }, 'Share'),
+      el('a', { class: 'button small secondary', href: `/api/folders/${d.id}/zip` }, 'Zip'),
+      el('button', { class: 'small secondary', onclick: () => renameItem('folders', d) }, 'Rename'),
+      el('button', { class: 'small secondary', onclick: () => openMove('folders', d) }, 'Move'),
+      el('button', { class: 'danger small', onclick: () => trashItem('folders', d) }, 'Delete')));
 }
 
 function fileRow(f) {
-  const shares = el('div', { class: 'shares' });
-  for (const sh of f.shares) shares.append(shareRow(sh));
+  const name = f.preview
+    ? el('button', { class: 'link file-link', onclick: () => openPreview(f) }, f.name)
+    : el('span', {}, f.name);
+  const via = f.request_id ? el('div', { class: 'via muted' }, `received via request${f.uploader ? ` from ${f.uploader}` : ''}`) : null;
   return el('tr', {},
-    el('td', { class: 'name' }, el('div', {}, f.name), shares),
-    el('td', {}, humanSize(f.size)),
+    el('td', { class: 'name' }, name, via, sharesBlock(f.shares)),
+    el('td', { class: 'nowrap' }, humanSize(f.size)),
     el('td', {}, fmtTime(f.created_at)),
     el('td', {}, fmtTime(f.expires_at)),
-    el('td', { class: 'actions' },
-      el('button', { class: 'small', onclick: () => openShare(f) }, 'Share'), ' ',
-      el('a', { class: 'button small secondary', href: `/api/files/${f.id}/download` }, 'Download'), ' ',
-      el('button', { class: 'danger small', onclick: () => deleteFile(f) }, 'Delete')));
+    menu(
+      el('button', { class: 'small', onclick: () => openShare('files', f.id, f.name) }, 'Share'),
+      el('a', { class: 'button small secondary', href: `/api/files/${f.id}/download` }, 'Download'),
+      el('button', { class: 'small secondary', onclick: () => renameItem('files', f) }, 'Rename'),
+      el('button', { class: 'small secondary', onclick: () => openMove('files', f) }, 'Move'),
+      el('button', { class: 'danger small', onclick: () => trashItem('files', f) }, 'Delete')));
 }
 
 function shareRow(sh) {
@@ -91,7 +158,7 @@ function shareRow(sh) {
   if (sh.has_password) bits.push('🔒');
   bits.push(expired ? 'expired' : `expires ${fmtTime(sh.expires_at)}`);
   bits.push(sh.max_downloads ? `${sh.download_count}/${sh.max_downloads} downloads` : `${sh.download_count} downloads`);
-  const url = shareURL(sh);
+  const url = `${baseURL()}/s/${sh.token}`;
   return el('div', { class: 'share' + (expired || used ? ' inactive' : '') },
     el('code', {}, url),
     el('button', { class: 'link', onclick: (e) => copy(url, e.target) }, 'copy'),
@@ -99,76 +166,234 @@ function shareRow(sh) {
     el('button', { class: 'danger small', onclick: () => revokeShare(sh) }, 'revoke'));
 }
 
-async function copy(text, btn) {
-  try { await navigator.clipboard.writeText(text); btn.textContent = 'copied'; }
-  catch (_) { prompt('Copy this link:', text); }
-  setTimeout(() => (btn.textContent = 'copy'), 1500);
+async function revokeShare(sh) {
+  if (!confirm('Revoke this link? It will stop working immediately.')) return;
+  await api('DELETE', `/api/shares/${sh.id}`).catch(report); loadFiles();
 }
 
-async function deleteFile(f) {
-  if (!confirm(`Delete "${f.name}"? Its share links will stop working.`)) return;
-  await api('DELETE', `/api/files/${f.id}`); loadFiles();
+async function trashItem(kind, item) {
+  const what = kind === 'folders' ? `folder "${item.name}" and everything in it` : `"${item.name}"`;
+  if (!confirm(`Move ${what} to the trash? Share links stop working until it's restored.`)) return;
+  await api('DELETE', `/api/${kind}/${item.id}`).catch(report); loadFiles();
 }
-async function revokeShare(sh) {
-  if (!confirm('Revoke this link?')) return;
-  await api('DELETE', `/api/shares/${sh.id}`); loadFiles();
+
+async function renameItem(kind, item) {
+  const name = prompt('New name', item.name);
+  if (!name || name === item.name) return;
+  await api('PATCH', `/api/${kind}/${item.id}`, { name }).catch(report); loadFiles();
 }
+
+$('#new-folder').addEventListener('click', async () => {
+  const name = prompt('Folder name');
+  if (!name) return;
+  await api('POST', '/api/folders', { name, parent_id: currentFolder }).catch(report); loadFiles();
+});
+
+// Folder picker options as indented paths.
+async function folderOptions(select, excludeID) {
+  allFolders = await api('GET', '/api/folders');
+  const byParent = {};
+  for (const d of allFolders) (byParent[d.parent_id || ''] ||= []).push(d);
+  select.replaceChildren(el('option', { value: '' }, 'Files (top level)'));
+  const walk = (parent, depth) => {
+    for (const d of byParent[parent] || []) {
+      if (d.id === excludeID) continue; // can't move a folder into itself
+      select.append(el('option', { value: d.id }, `${'  '.repeat(depth + 1)}📁 ${d.name}`));
+      walk(d.id, depth + 1);
+    }
+  };
+  walk('', 0);
+}
+
+let moving = null;
+async function openMove(kind, item) {
+  moving = { kind, item };
+  $('#move-target').textContent = item.name;
+  await folderOptions($('#move-dest'), kind === 'folders' ? item.id : null).catch(report);
+  $('#move-dest').value = (kind === 'folders' ? item.parent_id : item.folder_id) || '';
+  $('#move-dialog').showModal();
+}
+$('#move-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const dest = $('#move-dest').value;
+  const body = moving.kind === 'folders' ? { parent_id: dest } : { folder_id: dest };
+  try { await api('PATCH', `/api/${moving.kind}/${moving.item.id}`, body); $('#move-dialog').close(); loadFiles(); }
+  catch (err) { report(err); }
+});
 
 // ---------- share dialog ----------
-function openShare(f) { currentFile = f; $('#share-filename').textContent = f.name; $('#share-form').reset(); $('#share-dialog').showModal(); }
-$('#share-cancel').addEventListener('click', () => $('#share-dialog').close());
+let sharing = null;
+function openShare(kind, id, name) {
+  sharing = { kind, id };
+  $('#share-target').textContent = kind === 'folders' ? `📁 ${name} (with everything inside)` : name;
+  $('#share-form').reset(); $('#share-dialog').showModal();
+}
 $('#share-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
   try {
-    const sh = await api('POST', `/api/files/${currentFile.id}/shares`, {
+    const sh = await api('POST', `/api/${sharing.kind}/${sharing.id}/shares`, {
       expires_in_hours: Number(fd.get('expires_in_hours')),
       password: fd.get('password') || '',
       max_downloads: Number(fd.get('max_downloads') || 0),
     });
     $('#share-dialog').close();
-    navigator.clipboard?.writeText(shareURL(sh)).catch(() => {});
+    navigator.clipboard?.writeText(`${baseURL()}/s/${sh.token}`).catch(() => {});
     loadFiles();
-  } catch (err) { alert(err.message); }
+  } catch (err) { report(err); }
 });
 
-// ---------- upload ----------
+// ---------- previews ----------
+async function openPreview(f) {
+  const url = `/api/files/${f.id}/preview`;
+  if (f.preview === 'pdf') { window.open(url, '_blank', 'noopener'); return; }
+  $('#preview-name').textContent = f.name;
+  $('#preview-download').href = `/api/files/${f.id}/download`;
+  const body = $('#preview-body'); body.replaceChildren();
+  if (f.preview === 'image') body.append(el('img', { src: url, alt: f.name }));
+  if (f.preview === 'video') body.append(el('video', { src: url, controls: true, autoplay: true }));
+  if (f.preview === 'audio') body.append(el('audio', { src: url, controls: true, autoplay: true }));
+  if (f.preview === 'text') {
+    const limit = 512 * 1024;
+    const pre = el('pre', {}, 'Loading…'); body.append(pre);
+    fetch(url, { headers: { Range: `bytes=0-${limit - 1}` }, credentials: 'same-origin' })
+      .then((r) => r.text())
+      .then((t) => { pre.textContent = t + (f.size > limit ? '\n\n… (preview truncated, download for the full file)' : ''); })
+      .catch(() => { pre.textContent = 'Could not load preview.'; });
+  }
+  $('#preview-dialog').showModal();
+}
+$('#preview-dialog').addEventListener('close', () => $('#preview-body').replaceChildren());
+
+// ---------- uploads ----------
 const dz = $('#dropzone');
 ['dragenter', 'dragover'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add('over'); }));
-['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove('over'); }));
-dz.addEventListener('drop', (e) => uploadAll(e.dataTransfer.files));
-$('#file-input').addEventListener('change', (e) => { uploadAll(e.target.files); e.target.value = ''; });
+['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, (e) => {
+  if (t === 'dragleave' && dz.contains(e.relatedTarget)) return;
+  e.preventDefault(); dz.classList.remove('over');
+}));
+dz.addEventListener('drop', (e) => uploadAll([...e.dataTransfer.files]));
+$('#file-input').addEventListener('change', (e) => { uploadAll([...e.target.files]); e.target.value = ''; });
 
-async function uploadAll(files) {
-  for (const f of files) await uploadOne(f).catch(() => {});
-  loadFiles();
+let queue = Promise.resolve();
+function uploadAll(files) {
+  const folder = currentFolder;
+  const expiry = Number($('#file-expiry').value);
+  for (const f of files) {
+    const row = uploadRow(f);
+    queue = queue.then(() => uploadOne(f, folder, expiry, row)).then(() => { if (currentFolder === folder) loadFiles(); });
+  }
 }
 
-function uploadOne(file) {
-  return new Promise((resolve, reject) => {
-    const bar = el('progress', { max: '100', value: '0' });
-    const label = el('div', {}, `${file.name} (${humanSize(file.size)})`);
-    const row = el('div', { class: 'upload' }, label, bar);
-    $('#uploads').append(row);
-    if (config.max_upload_bytes && file.size > config.max_upload_bytes) {
-      label.textContent = `${file.name}: larger than the ${humanSize(config.max_upload_bytes)} limit`;
-      label.className = 'error'; bar.remove(); return reject(new Error('too large'));
-    }
-    const fd = new FormData(); fd.append('file', file);
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/files?expires_in_hours=${$('#file-expiry').value}`);
-    xhr.setRequestHeader('X-Requested-With', 'raccvault');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.value = (e.loaded / e.total) * 100; };
-    xhr.onload = () => {
-      if (xhr.status === 201) { row.remove(); resolve(); }
-      else {
-        let msg = xhr.statusText; try { msg = JSON.parse(xhr.responseText).error; } catch (_) {}
-        label.textContent = `${file.name}: ${msg}`; label.className = 'error'; bar.remove(); reject(new Error(msg));
-      }
-    };
-    xhr.onerror = () => { label.textContent = `${file.name}: network error`; label.className = 'error'; bar.remove(); reject(new Error('network')); };
-    xhr.send(fd);
-  });
+function uploadRow(file) {
+  const label = el('div', { class: 'upload-label' }, `${file.name} (${humanSize(file.size)}) · waiting`);
+  const bar = el('progress', { max: '100', value: '0' });
+  const cancel = { cancelled: false };
+  const btn = el('button', { class: 'link', onclick: () => {
+    cancel.cancelled = true; cancel.current && cancel.current.abort && cancel.current.abort();
+    if (cancel.id) api('DELETE', `/api/uploads/${cancel.id}`).catch(() => {});
+    row.remove();
+  } }, 'cancel');
+  const row = el('div', { class: 'upload' }, el('div', { class: 'upload-head' }, label, btn), bar);
+  $('#uploads').append(row);
+  return { row, label, bar, cancel };
 }
+
+async function uploadOne(file, folder, expiry, ui) {
+  if (ui.cancel.cancelled) return;
+  if (config.max_upload_bytes && file.size > config.max_upload_bytes) {
+    ui.label.textContent = `${file.name}: larger than the ${humanSize(config.max_upload_bytes)} limit`;
+    ui.label.className = 'error'; ui.bar.remove(); return;
+  }
+  const started = Date.now();
+  try {
+    await RVUpload.upload('/api/uploads', file, { folder_id: folder, expires_in_hours: expiry }, {
+      cancelRef: ui.cancel,
+      onProgress: (n) => {
+        ui.bar.value = file.size ? (n / file.size) * 100 : 100;
+        const secs = (Date.now() - started) / 1000;
+        const rate = secs > 1 ? ` · ${humanSize(n / secs)}/s` : '';
+        ui.label.textContent = `${file.name} · ${humanSize(n)} of ${humanSize(file.size)}${rate}`;
+      },
+      onRetry: (n) => { ui.label.textContent = `${file.name} · connection lost, retrying (${n})…`; },
+    });
+    ui.row.remove();
+  } catch (err) {
+    if (err.message === 'cancelled') return;
+    ui.label.textContent = `${file.name}: ${err.message}`; ui.label.className = 'error'; ui.bar.remove();
+  }
+}
+
+// ---------- requests view ----------
+async function loadRequests() {
+  let reqs;
+  try { reqs = await api('GET', '/api/requests'); allFolders = await api('GET', '/api/folders'); }
+  catch (err) { report(err); return; }
+  const names = Object.fromEntries(allFolders.map((d) => [d.id, d.name]));
+  const tbody = $('#requests tbody'); tbody.replaceChildren();
+  for (const r of reqs) {
+    const url = `${baseURL()}/r/${r.token}`;
+    const closed = (r.expires_at && r.expires_at <= nowSec()) || (r.max_files && r.file_count >= r.max_files);
+    tbody.append(el('tr', { class: closed ? 'inactive' : '' },
+      el('td', { class: 'name' }, el('div', {}, r.title),
+        el('div', { class: 'share' }, el('code', {}, url), el('button', { class: 'link', onclick: (e) => copy(url, e.target) }, 'copy'))),
+      el('td', {}, r.folder_id ? el('a', { href: `#files/${r.folder_id}` }, `📁 ${names[r.folder_id] || 'folder'}`) : el('a', { href: '#files' }, 'Files')),
+      el('td', {}, r.max_files ? `${r.file_count}/${r.max_files}` : String(r.file_count)),
+      el('td', {}, closed ? 'closed' : fmtTime(r.expires_at)),
+      menu(el('button', { class: 'danger small', onclick: async () => {
+        if (!confirm('Delete this request link? Files already uploaded are kept.')) return;
+        await api('DELETE', `/api/requests/${r.id}`).catch(report); loadRequests();
+      } }, 'Delete'))));
+  }
+  $('#requests-empty').hidden = reqs.length > 0; $('#requests').hidden = reqs.length === 0;
+}
+
+$('#new-request').addEventListener('click', async () => {
+  $('#request-form').reset();
+  await folderOptions($('#request-folder')).catch(report);
+  $('#request-dialog').showModal();
+});
+$('#request-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const r = await api('POST', '/api/requests', {
+      title: fd.get('title'), message: fd.get('message'), folder_id: fd.get('folder_id'),
+      expires_in_hours: Number(fd.get('expires_in_hours')), max_files: Number(fd.get('max_files') || 0),
+    });
+    $('#request-dialog').close();
+    navigator.clipboard?.writeText(`${baseURL()}/r/${r.token}`).catch(() => {});
+    loadRequests();
+  } catch (err) { report(err); }
+});
+
+// ---------- trash view ----------
+async function loadTrash() {
+  let data;
+  try { data = await api('GET', '/api/trash'); } catch (err) { report(err); return; }
+  $('#trash-note').textContent = data.trash_days > 0
+    ? `Items in the trash are deleted for good after ${data.trash_days} days.` : 'Items stay in the trash until you empty it.';
+  const tbody = $('#trash tbody'); tbody.replaceChildren();
+  const row = (kind, item, icon, size) => el('tr', {},
+    el('td', { class: 'name' }, `${icon}${item.name}`),
+    el('td', { class: 'nowrap' }, size),
+    el('td', {}, fmtTime(item.deleted_at)),
+    menu(
+      el('button', { class: 'small', onclick: () => trashAction('restore', kind, item) }, 'Restore'),
+      el('button', { class: 'danger small', onclick: () => trashAction('purge', kind, item) }, 'Delete forever')));
+  for (const d of data.folders) tbody.append(row('folders', d, '📁 ', '—'));
+  for (const f of data.files) tbody.append(row('files', f, '', humanSize(f.size)));
+  const empty = !data.folders.length && !data.files.length;
+  $('#trash-empty').hidden = !empty; $('#trash').hidden = empty; $('#empty-trash').hidden = empty;
+}
+
+async function trashAction(action, kind, item) {
+  if (action === 'purge' && !confirm(`Permanently delete "${item.name}"? This can't be undone.`)) return;
+  await api('POST', `/api/trash/${action}`, { [kind]: [item.id] }).catch(report); loadTrash();
+}
+$('#empty-trash').addEventListener('click', async () => {
+  if (!confirm("Permanently delete everything in the trash? This can't be undone.")) return;
+  await api('POST', '/api/trash/purge', { all: true }).catch(report); loadTrash();
+});
 
 init();

@@ -4,35 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{if .File}}{{.File.Name}} · {{end}}RaccVault</title>
+<title>{{if .File}}{{.File.Name}} · {{else if .Folder}}{{.Folder.Name}} · {{end}}RaccVault</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta name="theme-color" content="#15171f">
 </head>
 <body>
-<header><a class="brand" href="/"><img src="/static/logo.png" alt="" width="36" height="36"><span>Racc<b>Vault</b></span></a></header>
+<header><span class="brand"><img src="/static/logo.png" alt="" width="36" height="36"><span>Racc<b>Vault</b></span></span></header>
 <main>
-<section class="card narrow center">
 {{if .Unavailable}}
+<section class="card narrow center">
   <h2>Link unavailable</h2>
   <p class="muted">{{.Unavailable}}</p>
+</section>
 {{else}}
-  <div class="file-icon">📄</div>
-  <h2 class="filename">{{.File.Name}}</h2>
-  <p class="muted">{{humanSize .File.Size}}{{if .ExpiresAt}} · link expires {{.ExpiresAt}}{{end}}{{if .Share.MaxDownloads}} · {{.Remaining}} download{{if ne .Remaining 1}}s{{end}} left{{end}}</p>
+{{$tok := .Share.Token}}
+<section class="card {{if .Folder}}wide{{else}}narrow{{end}} center">
+  <div class="file-icon">{{if .Folder}}📁{{else}}📄{{end}}</div>
+  <h2 class="filename">{{if .File}}{{.File.Name}}{{else}}{{.Folder.Name}}{{end}}</h2>
+  <p class="muted">
+    {{if .File}}{{humanSize .File.Size}}{{else if not .Locked}}{{len .Files}} file{{if ne (len .Files) 1}}s{{end}} · {{humanSize .TotalSize}}{{end}}
+    {{if .Share.ExpiresAt}} · link expires {{fmtTime .Share.ExpiresAt}}{{end}}
+    {{if .Share.MaxDownloads}} · {{.Remaining}} download{{if ne .Remaining 1}}s{{end}} left{{end}}
+  </p>
   {{if .Locked}}
-    <form method="post">
-      <label>This file is password protected <input name="password" type="password" autofocus required></label>
+    <form method="post" class="left">
+      <label>This {{if .Folder}}folder{{else}}file{{end}} is password protected <input name="password" type="password" autofocus required></label>
       {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
       <button type="submit">Unlock</button>
     </form>
-  {{else}}
-    <a class="button" href="/s/{{.Share.Token}}/download">Download</a>
+  {{else if .File}}
+    {{if .CanPreview}}
+      {{if eq .File.Preview "image"}}<img class="share-preview" src="/s/{{$tok}}/preview" alt="">
+      {{else if eq .File.Preview "video"}}<video class="share-preview" src="/s/{{$tok}}/preview" controls preload="metadata"></video>
+      {{else if eq .File.Preview "audio"}}<audio class="share-preview" src="/s/{{$tok}}/preview" controls preload="metadata"></audio>
+      {{end}}
+    {{end}}
+    <p>
+      <a class="button" href="/s/{{$tok}}/download">Download</a>
+      {{if and .CanPreview (or (eq .File.Preview "pdf") (eq .File.Preview "text"))}}<a class="button secondary" href="/s/{{$tok}}/preview" target="_blank" rel="noopener">Open in browser</a>{{end}}
+    </p>
     <p class="checksum">SHA-256: <code>{{.File.SHA256}}</code></p>
+  {{else}}
+    <p><a class="button" href="/s/{{$tok}}/zip">Download all (.zip)</a></p>
+    {{if .Files}}
+    <table class="left">
+      <thead><tr><th>Name</th><th>Size</th><th></th></tr></thead>
+      <tbody>
+      {{range .Files}}
+        <tr>
+          <td class="name">{{.Path}}</td>
+          <td class="nowrap">{{humanSize .Size}}</td>
+          <td class="actions">
+            {{if and $.CanPreview .Preview}}<a class="button small secondary" href="/s/{{$tok}}/p/{{.ID}}" target="_blank" rel="noopener">View</a>{{end}}
+            <a class="button small" href="/s/{{$tok}}/f/{{.ID}}">Download</a>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="muted">This folder is empty.</p>{{end}}
   {{end}}
-{{end}}
 </section>
+{{end}}
 </main>
 </body>
 </html>

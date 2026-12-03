@@ -1,0 +1,347 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"log"
+	"net/http"
+	"strings"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+func (a *App) handleCreateShare(w http.ResponseWriter, r *http.Request, u *User) {
+	sh := &Share{ID: randomToken(9), Token: randomToken(16), CreatedAt: now()}
+	if strings.HasPrefix(r.URL.Path, "/api/folders/") {
+		d, ok := a.ownedFolder(w, r.PathValue("id"), u)
+		if !ok {
+			return
+		}
+		sh.FolderID = &d.ID
+	} else {
+		f := a.ownedFile(w, r, u)
+		if f == nil {
+			return
+		}
+		sh.FileID = &f.ID
+	}
+	var body struct {
+		ExpiresInHours float64 `json:"expires_in_hours"`
+		Password       string  `json:"password"`
+		MaxDownloads   int64   `json:"max_downloads"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	exp, err := parseHours(body.ExpiresInHours)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid expiry")
+		return
+	}
+	sh.ExpiresAt = exp
+	if body.MaxDownloads < 0 {
+		httpError(w, http.StatusBadRequest, "invalid max_downloads")
+		return
+	}
+	if body.MaxDownloads > 0 {
+		sh.MaxDownloads = &body.MaxDownloads
+	}
+	if body.Password != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
+		if err != nil {
+			httpError(w, http.StatusBadRequest, "password too long")
+			return
+		}
+		sh.PasswordHash = string(hash)
+		sh.HasPassword = true
+	}
+	if err := a.store.insertShare(sh); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, sh)
+}
+
+func (a *App) shareOwner(sh *Share) (int64, error) {
+	if sh.FileID != nil {
+		f, err := a.store.getFile(*sh.FileID)
+		if err != nil || f == nil {
+			return 0, err
+		}
+		return f.OwnerID, nil
+	}
+	d, err := a.store.getFolder(*sh.FolderID)
+	if err != nil || d == nil {
+		return 0, err
+	}
+	return d.OwnerID, nil
+}
+
+func (a *App) handleDeleteShare(w http.ResponseWriter, r *http.Request, u *User) {
+	sh, err := a.store.getShare(r.PathValue("id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if sh != nil {
+		owner, err := a.shareOwner(sh)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if owner != u.ID && !u.IsAdmin {
+			sh = nil
+		}
+	}
+	if sh == nil {
+		httpError(w, http.StatusNotFound, "share not found")
+		return
+	}
+	if err := a.store.deleteShare(sh.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------- public share pages ----------
+
+type sharePage struct {
+	Share       *Share
+	File        *File   // single-file share
+	Folder      *Folder // folder share
+	Files       []*File // folder contents
+	TotalSize   int64
+	Locked      bool
+	Error       string
+	Unavailable string
+	Remaining   int64
+	CanPreview  bool
+}
+
+func (a *App) unlockCookieName(sh *Share) string { return "rv_unlock_" + sh.ID }
+
+func (a *App) unlockValue(sh *Share) string {
+	m := hmac.New(sha256.New, a.secret)
+	m.Write([]byte(sh.ID + "|" + sh.PasswordHash))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func (a *App) isUnlocked(r *http.Request, sh *Share) bool {
+	if !sh.HasPassword {
+		return true
+	}
+	c, err := r.Cookie(a.unlockCookieName(sh))
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.unlockValue(sh))) == 1
+}
+
+// loadShare resolves a share token and its target. It renders the
+// "unavailable" page itself and returns nil when the link can't be used.
+func (a *App) loadShare(w http.ResponseWriter, r *http.Request) *sharePage {
+	sh, err := a.store.getShareByToken(r.PathValue("token"))
+	if err != nil {
+		serverError(w, err)
+		return nil
+	}
+	p := &sharePage{Share: sh}
+	reason := ""
+	switch {
+	case sh == nil:
+		reason = "This link doesn't exist or was revoked."
+	case sh.ExpiresAt != nil && *sh.ExpiresAt <= now():
+		reason = "This link has expired."
+	case !sh.Active():
+		reason = "This link has reached its download limit."
+	case sh.FileID != nil:
+		f, err := a.store.getFile(*sh.FileID)
+		if err != nil {
+			serverError(w, err)
+			return nil
+		}
+		live := false
+		if f != nil {
+			if live, err = a.store.fileLive(f); err != nil {
+				serverError(w, err)
+				return nil
+			}
+		}
+		if !live {
+			reason = "The shared file was deleted or has expired."
+		}
+		p.File = f
+	default:
+		d, err := a.store.getFolder(*sh.FolderID)
+		if err != nil {
+			serverError(w, err)
+			return nil
+		}
+		live := false
+		if d != nil {
+			if live, err = a.store.folderLive(d.ID); err != nil {
+				serverError(w, err)
+				return nil
+			}
+		}
+		if !live {
+			reason = "The shared folder was deleted."
+		}
+		p.Folder = d
+	}
+	if reason != "" {
+		w.WriteHeader(http.StatusGone)
+		a.render(w, "share.html", sharePage{Unavailable: reason})
+		return nil
+	}
+	if sh.MaxDownloads != nil {
+		p.Remaining = *sh.MaxDownloads - sh.DownloadCount
+	}
+	// Previews would let people bypass a download limit, so they're only
+	// offered on unlimited links.
+	p.CanPreview = sh.MaxDownloads == nil
+	p.Locked = !a.isUnlocked(r, sh)
+	return p
+}
+
+// target finds the file a share request refers to: the shared file itself,
+// or {fileID} inside a shared folder tree.
+func (a *App) target(w http.ResponseWriter, r *http.Request, p *sharePage) *File {
+	if p.File != nil {
+		if r.PathValue("fileID") != "" {
+			http.NotFound(w, r)
+			return nil
+		}
+		return p.File
+	}
+	files, err := a.store.treeFiles(p.Folder.ID)
+	if err != nil {
+		serverError(w, err)
+		return nil
+	}
+	id := r.PathValue("fileID")
+	for _, f := range files {
+		if f.ID == id {
+			return f
+		}
+	}
+	http.NotFound(w, r)
+	return nil
+}
+
+func (a *App) handleSharePage(w http.ResponseWriter, r *http.Request) {
+	p := a.loadShare(w, r)
+	if p == nil {
+		return
+	}
+	if p.Folder != nil && !p.Locked {
+		files, err := a.store.treeFiles(p.Folder.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		p.Files = files
+		for _, f := range files {
+			p.TotalSize += f.Size
+		}
+	}
+	a.render(w, "share.html", p)
+}
+
+func (a *App) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
+	p := a.loadShare(w, r)
+	if p == nil {
+		return
+	}
+	sh := p.Share
+	if !sh.HasPassword {
+		http.Redirect(w, r, "/s/"+sh.Token, http.StatusSeeOther)
+		return
+	}
+	if !a.limiter.allow("share:" + clientIP(r)) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		p.Error = "Too many attempts. Wait a minute and try again."
+		a.render(w, "share.html", p)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(r.FormValue("password"))) != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		p.Error = "Wrong password."
+		a.render(w, "share.html", p)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: a.unlockCookieName(sh), Value: a.unlockValue(sh), Path: "/s/" + sh.Token,
+		HttpOnly: true, Secure: a.cfg.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600,
+	})
+	http.Redirect(w, r, "/s/"+sh.Token, http.StatusSeeOther)
+}
+
+// countDownload records a download, unless this is a resumed (ranged)
+// request, so download managers don't burn through the limit.
+func (a *App) countDownload(w http.ResponseWriter, r *http.Request, sh *Share, what string) bool {
+	rng := r.Header.Get("Range")
+	if rng != "" && !strings.HasPrefix(rng, "bytes=0-") {
+		return true
+	}
+	ok, err := a.store.claimDownload(sh.ID)
+	if err != nil {
+		serverError(w, err)
+		return false
+	}
+	if !ok {
+		w.WriteHeader(http.StatusGone)
+		a.render(w, "share.html", sharePage{Unavailable: "This link has reached its download limit."})
+		return false
+	}
+	log.Printf("share download: share=%s %s ip=%s", sh.ID, what, clientIP(r))
+	return true
+}
+
+func (a *App) handleShareDownload(w http.ResponseWriter, r *http.Request) {
+	p := a.loadShare(w, r)
+	if p == nil {
+		return
+	}
+	if p.Locked {
+		http.Redirect(w, r, "/s/"+p.Share.Token, http.StatusSeeOther)
+		return
+	}
+	f := a.target(w, r, p)
+	if f == nil || !a.countDownload(w, r, p.Share, "file="+f.ID) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	a.serveFile(w, r, f, false)
+}
+
+func (a *App) handleSharePreview(w http.ResponseWriter, r *http.Request) {
+	p := a.loadShare(w, r)
+	if p == nil {
+		return
+	}
+	if p.Locked || !p.CanPreview {
+		http.Redirect(w, r, "/s/"+p.Share.Token, http.StatusSeeOther)
+		return
+	}
+	if f := a.target(w, r, p); f != nil {
+		a.serveFile(w, r, f, true)
+	}
+}
+
+func (a *App) handleShareZip(w http.ResponseWriter, r *http.Request) {
+	p := a.loadShare(w, r)
+	if p == nil {
+		return
+	}
+	if p.Locked || p.Folder == nil {
+		http.Redirect(w, r, "/s/"+p.Share.Token, http.StatusSeeOther)
+		return
+	}
+	if !a.countDownload(w, r, p.Share, "zip folder="+p.Folder.ID) {
+		return
+	}
+	a.streamZip(w, p.Folder)
+}

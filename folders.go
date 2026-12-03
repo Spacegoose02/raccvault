@@ -1,0 +1,263 @@
+package main
+
+import (
+	"archive/zip"
+	"fmt"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+func (a *App) ownedFolder(w http.ResponseWriter, id string, u *User) (*Folder, bool) {
+	d, err := a.store.getFolder(id)
+	if err != nil {
+		serverError(w, err)
+		return nil, false
+	}
+	if d == nil || (d.OwnerID != u.ID && !u.IsAdmin) {
+		httpError(w, http.StatusNotFound, "folder not found")
+		return nil, false
+	}
+	return d, true
+}
+
+func (a *App) handleAllFolders(w http.ResponseWriter, r *http.Request, u *User) {
+	folders, err := a.store.allFolders(u.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, folders)
+}
+
+func (a *App) handleCreateFolder(w http.ResponseWriter, r *http.Request, u *User) {
+	var body struct {
+		Name     string `json:"name"`
+		ParentID string `json:"parent_id"`
+	}
+	if err := decodeJSON(r, &body); err != nil || !validName(body.Name) {
+		httpError(w, http.StatusBadRequest, "invalid folder name")
+		return
+	}
+	parent, ok := a.destFolder(w, body.ParentID, u)
+	if !ok {
+		return
+	}
+	d := &Folder{ID: randomToken(9), OwnerID: u.ID, ParentID: parent, Name: strings.TrimSpace(body.Name), CreatedAt: now(), Shares: []*Share{}}
+	if err := a.store.insertFolder(d); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, d)
+}
+
+func (a *App) handleUpdateFolder(w http.ResponseWriter, r *http.Request, u *User) {
+	d, ok := a.ownedFolder(w, r.PathValue("id"), u)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name     *string `json:"name"`
+		ParentID *string `json:"parent_id"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	name, parent := d.Name, d.ParentID
+	if body.Name != nil {
+		if !validName(*body.Name) {
+			httpError(w, http.StatusBadRequest, "invalid folder name")
+			return
+		}
+		name = strings.TrimSpace(*body.Name)
+	}
+	if body.ParentID != nil {
+		if parent, ok = a.destFolder(w, *body.ParentID, u); !ok {
+			return
+		}
+		if parent != nil {
+			// Refuse to move a folder into itself or one of its descendants.
+			chain, err := a.store.ancestors(*parent)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+			for _, c := range chain {
+				if c.ID == d.ID {
+					httpError(w, http.StatusBadRequest, "can't move a folder into itself")
+					return
+				}
+			}
+		}
+	}
+	if err := a.store.updateFolder(d.ID, name, parent); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) handleTrashFolder(w http.ResponseWriter, r *http.Request, u *User) {
+	d, ok := a.ownedFolder(w, r.PathValue("id"), u)
+	if !ok {
+		return
+	}
+	if err := a.store.trashFolder(d.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) handleOwnerZip(w http.ResponseWriter, r *http.Request, u *User) {
+	d, ok := a.ownedFolder(w, r.PathValue("id"), u)
+	if !ok {
+		return
+	}
+	a.streamZip(w, d)
+}
+
+// streamZip writes a folder tree as a zip, generated on the fly. Files are
+// stored uncompressed: most large uploads (video, photos, archives) don't
+// compress, and this keeps CPU low on NAS hardware.
+func (a *App) streamZip(w http.ResponseWriter, d *Folder) {
+	files, err := a.store.treeFiles(d.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name + ".zip"}))
+	w.Header().Set("Cache-Control", "no-store")
+	zw := zip.NewWriter(w)
+	seen := map[string]int{}
+	for _, f := range files {
+		name := d.Name + "/" + f.Path
+		if n := seen[strings.ToLower(name)]; n > 0 {
+			ext := ""
+			if i := strings.LastIndex(name, "."); i > strings.LastIndex(name, "/") {
+				name, ext = name[:i], name[i:]
+			}
+			name = fmt.Sprintf("%s (%d)%s", name, n+1, ext)
+		}
+		seen[strings.ToLower(d.Name+"/"+f.Path)]++
+		hw, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: time.Unix(f.CreatedAt, 0)})
+		if err != nil {
+			log.Printf("zip: %v", err)
+			return
+		}
+		fh, err := os.Open(a.filePath(f.ID))
+		if err != nil {
+			log.Printf("zip open %s: %v", f.ID, err)
+			continue
+		}
+		_, err = io.Copy(hw, fh)
+		fh.Close()
+		if err != nil {
+			return // client went away
+		}
+	}
+	zw.Close()
+}
+
+// ---------- trash ----------
+
+func (a *App) handleListTrash(w http.ResponseWriter, r *http.Request, u *User) {
+	folders, files, err := a.store.listTrash(u.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folders": folders, "files": files, "trash_days": a.cfg.TrashDays})
+}
+
+type trashItems struct {
+	Files   []string `json:"files"`
+	Folders []string `json:"folders"`
+	All     bool     `json:"all"`
+}
+
+func (a *App) handleRestore(w http.ResponseWriter, r *http.Request, u *User) {
+	var body trashItems
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	for _, id := range body.Folders {
+		if d, err := a.store.getFolder(id); err == nil && d != nil && (d.OwnerID == u.ID || u.IsAdmin) {
+			a.store.restoreFolder(id)
+		}
+	}
+	for _, id := range body.Files {
+		if f, err := a.store.getFile(id); err == nil && f != nil && (f.OwnerID == u.ID || u.IsAdmin) {
+			a.store.restoreFile(id)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) handlePurge(w http.ResponseWriter, r *http.Request, u *User) {
+	var body trashItems
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if body.All {
+		folders, files, err := a.store.listTrash(u.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		body.Folders, body.Files = nil, nil
+		for _, d := range folders {
+			body.Folders = append(body.Folders, d.ID)
+		}
+		for _, f := range files {
+			body.Files = append(body.Files, f.ID)
+		}
+	}
+	for _, id := range body.Folders {
+		if d, err := a.store.getFolder(id); err == nil && d != nil && d.DeletedAt != nil && (d.OwnerID == u.ID || u.IsAdmin) {
+			a.purgeFolder(id)
+		}
+	}
+	for _, id := range body.Files {
+		if f, err := a.store.getFile(id); err == nil && f != nil && f.DeletedAt != nil && (f.OwnerID == u.ID || u.IsAdmin) {
+			a.purgeFile(id)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) purgeFile(id string) {
+	if err := a.store.deleteFileRow(id); err != nil {
+		log.Printf("purge file %s: %v", id, err)
+		return
+	}
+	if err := os.Remove(a.filePath(id)); err != nil && !os.IsNotExist(err) {
+		log.Printf("remove %s: %v", id, err)
+	}
+}
+
+// purgeFolder permanently deletes a folder, its subfolders and their files.
+func (a *App) purgeFolder(id string) {
+	ids, err := a.store.allTreeFileIDs(id)
+	if err != nil {
+		log.Printf("purge folder %s: %v", id, err)
+		return
+	}
+	if err := a.store.deleteFolderRow(id); err != nil { // cascades to subfolders, files, shares
+		log.Printf("purge folder %s: %v", id, err)
+		return
+	}
+	for _, fid := range ids {
+		if err := os.Remove(a.filePath(fid)); err != nil && !os.IsNotExist(err) {
+			log.Printf("remove %s: %v", fid, err)
+		}
+	}
+}

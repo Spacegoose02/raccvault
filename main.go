@@ -27,6 +27,17 @@ type Config struct {
 	CleanupInterval time.Duration
 	SessionTTL      time.Duration
 	SecureCookies   bool
+
+	// Forward-auth SSO (Tinyauth, Authelia, Authentik...)
+	ProxyHeader       string
+	TrustedProxies    string
+	ProxyAdmins       string
+	ProxyAdminGroups  string
+	ProxyLogoutURL    string
+	DisableLocalLogin bool
+
+	ChunkBytes int64
+	TrashDays  int
 }
 
 func env(key, def string) string {
@@ -46,16 +57,29 @@ func loadConfig() Config {
 	if err != nil {
 		log.Fatalf("bad SESSION_TTL: %v", err)
 	}
+	chunkMB, _ := strconv.ParseInt(env("UPLOAD_CHUNK_MB", "16"), 10, 64)
+	if chunkMB < 1 {
+		chunkMB = 16
+	}
+	trashDays, _ := strconv.Atoi(env("TRASH_DAYS", "30"))
 	return Config{
-		Addr:            env("LISTEN_ADDR", ":8080"),
-		DataDir:         env("DATA_DIR", "/data"),
-		PublicURL:       env("PUBLIC_URL", ""),
-		AdminUser:       env("ADMIN_USER", "admin"),
-		AdminPassword:   os.Getenv("ADMIN_PASSWORD"),
-		MaxUploadBytes:  maxMB * 1024 * 1024,
-		CleanupInterval: cleanup,
-		SessionTTL:      ttl,
-		SecureCookies:   env("SECURE_COOKIES", "false") == "true",
+		ProxyHeader:       os.Getenv("AUTH_PROXY_HEADER"),
+		TrustedProxies:    os.Getenv("TRUSTED_PROXIES"),
+		ProxyAdmins:       os.Getenv("AUTH_PROXY_ADMINS"),
+		ProxyAdminGroups:  os.Getenv("AUTH_PROXY_ADMIN_GROUPS"),
+		ProxyLogoutURL:    os.Getenv("AUTH_LOGOUT_URL"),
+		DisableLocalLogin: env("DISABLE_PASSWORD_LOGIN", "false") == "true",
+		ChunkBytes:        chunkMB * 1024 * 1024,
+		TrashDays:         trashDays,
+		Addr:              env("LISTEN_ADDR", ":8080"),
+		DataDir:           env("DATA_DIR", "/data"),
+		PublicURL:         env("PUBLIC_URL", ""),
+		AdminUser:         env("ADMIN_USER", "admin"),
+		AdminPassword:     os.Getenv("ADMIN_PASSWORD"),
+		MaxUploadBytes:    maxMB * 1024 * 1024,
+		CleanupInterval:   cleanup,
+		SessionTTL:        ttl,
+		SecureCookies:     env("SECURE_COOKIES", "false") == "true",
 	}
 }
 

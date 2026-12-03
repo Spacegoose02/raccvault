@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{if .Request}}{{.Request.Title}} · {{end}}RaccVault</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#15171f">
+</head>
+<body>
+<header><span class="brand"><img src="/static/logo.png" alt="" width="36" height="36"><span>Racc<b>Vault</b></span></span></header>
+<main>
+<section class="card narrow center">
+{{if .Unavailable}}
+  <h2>Upload link unavailable</h2>
+  <p class="muted">{{.Unavailable}}</p>
+{{else}}
+  <div class="file-icon">📥</div>
+  <h2>{{.Request.Title}}</h2>
+  {{if .Request.Message}}<p class="request-message">{{.Request.Message}}</p>{{end}}
+  <p class="muted">
+    {{if .Request.ExpiresAt}}Open until {{fmtTime .Request.ExpiresAt}}.{{end}}
+    {{if .Request.MaxFiles}}Up to {{.Request.MaxFiles}} file{{if ne (deref .Request.MaxFiles) 1}}s{{end}}.{{end}}
+    {{if .MaxBytes}}Max {{humanSize .MaxBytes}} per file.{{end}}
+  </p>
+  <div id="request-app" data-token="{{.Request.Token}}" data-max="{{.MaxBytes}}" class="left">
+    <label>Your name (optional) <input id="uploader" maxlength="100" autocomplete="name"></label>
+    <div id="dropzone">
+      <p><strong>Drop files here</strong> or <label class="link">browse<input id="file-input" type="file" multiple hidden></label></p>
+    </div>
+    <div id="uploads"></div>
+  </div>
+{{end}}
+</section>
+</main>
+<script src="/static/uploader.js"></script>
+<script src="/static/request.js"></script>
+</body>
+</html>

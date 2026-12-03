@@ -19,3 +19,10 @@ services:
       # Set to "true" once you serve over HTTPS
       SECURE_COOKIES: "false"
       CLEANUP_INTERVAL: 10m
+      TRASH_DAYS: "30"
+      UPLOAD_CHUNK_MB: "16"
+      # SSO via Tinyauth / forward auth (see README). Leave AUTH_PROXY_HEADER empty to disable.
+      AUTH_PROXY_HEADER: ""
+      TRUSTED_PROXIES: ""
+      AUTH_PROXY_ADMIN_GROUPS: ""
+      AUTH_LOGOUT_URL: ""

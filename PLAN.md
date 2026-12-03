@@ -15,7 +15,7 @@ Why Go: tiny image, low RAM on an Unraid box, easy streaming of huge files, good
 
 Upload, download, share links, expiry, password downloads, download limits / burn after reading, expiry cleanup worker, username/password sign-in, SHA-256 checksums, basic rate limiting, Docker and Unraid config.
 
-## Phase 2: Day-to-day use
+## Phase 2: Day-to-day use (done)
 
 - SSO via Tinyauth / OIDC (trusted forward-auth header first, then native OIDC)
 - Chunked and resumable uploads (tus protocol) for multi-GB files over flaky links

@@ -39,11 +39,57 @@ td.name { word-break:break-all; }
 .share code { color:var(--text); }
 dialog { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; width:min(420px, 92vw); }
 dialog::backdrop { background:rgba(0,0,0,.6); }
-.actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .file-icon { font-size:48px; }
 .filename { word-break:break-all; }
 .checksum { margin-top:16px; font-size:12px; color:var(--muted); word-break:break-all; }
 @media (max-width:640px) { th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display:none; } }
 .shares code { color:var(--accent-text); }
 button.link:hover, label.link:hover { color:var(--orange); }
-button:not(.link):not(.danger):not(.secondary):hover, a.button:not(.secondary):hover { background:#800000; }
+button:not(.link):not(.danger):not(.secondary):not(.tab):not(.danger-solid):hover, a.button:not(.secondary):hover { background:#800000; }
+/* ---- phase 2 ---- */
+header { gap:16px; }
+header nav { display:flex; gap:4px; flex:1; justify-content:center; }
+.tab { background:none; color:var(--muted); font-weight:500; padding:6px 14px; }
+.tab:hover { background:var(--card); color:var(--text); }
+.tab.active { background:var(--card); color:var(--text); box-shadow:inset 0 -2px 0 var(--orange); }
+.toolbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+.toolbar h2 { margin:0; }
+.toolbar-actions { display:flex; gap:8px; }
+.crumbs { font-size:17px; font-weight:600; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.crumbs a { color:var(--text); text-decoration:none; }
+.crumbs a:hover { color:var(--accent-text); }
+.crumbs .sep { color:var(--muted); }
+.drop-hint { font-size:13px; margin:0 0 8px; }
+#dropzone { border:1px solid var(--border); padding:20px; text-align:left; }
+#dropzone.over { border:1px dashed var(--orange); background:rgba(204,85,0,.06); }
+.wide { max-width:860px; margin:40px auto; }
+.left { text-align:left; }
+.nowrap { white-space:nowrap; }
+a { color:var(--accent-text); }
+.folder-link { color:var(--text); text-decoration:none; font-weight:500; }
+.folder-link:hover, .file-link:hover { color:var(--accent-text); }
+.file-link { color:var(--text); text-align:left; font:inherit; }
+.via { font-size:12px; }
+tr.inactive { opacity:.5; }
+.upload-head { display:flex; justify-content:space-between; gap:8px; }
+.upload-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ok { color:#6cc070; }
+textarea { display:block; width:100%; margin-top:4px; padding:8px 10px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; font:inherit; resize:vertical; }
+button.danger-solid { background:transparent; color:var(--danger); border:1px solid var(--danger); }
+.request-message { white-space:pre-wrap; text-align:left; background:var(--bg); border-radius:6px; padding:10px 12px; }
+.share-preview { display:block; max-width:100%; max-height:60vh; margin:0 auto 16px; border-radius:6px; }
+audio.share-preview { width:100%; }
+dialog.preview { width:min(1100px, 95vw); max-height:92vh; padding:0; }
+.preview-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--border); }
+.preview-head strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#preview-body { padding:12px; display:flex; justify-content:center; }
+#preview-body img, #preview-body video { max-width:100%; max-height:78vh; }
+#preview-body audio { width:100%; }
+#preview-body pre { width:100%; max-height:78vh; overflow:auto; margin:0; font-size:13px; white-space:pre-wrap; word-break:break-word; }
+@media (max-width:720px) { header { flex-wrap:wrap; } header nav { order:3; width:100%; justify-content:flex-start; } td.actions { white-space:normal; } }
+.toolbar-actions { align-items:center; }
+.toolbar-actions .button, .toolbar-actions button { line-height:1.5; }
+.wide td { vertical-align:middle; }
+#request-app #dropzone { text-align:center; border:2px dashed var(--border); }
+#request-app #dropzone.over { border-color:var(--orange); }

@@ -19,4 +19,11 @@
   <Config Name="Max upload (MB)" Target="MAX_UPLOAD_MB" Default="0" Type="Variable" Display="advanced" Required="false" Description="0 = unlimited">0</Config>
   <Config Name="Secure cookies" Target="SECURE_COOKIES" Default="false" Type="Variable" Display="advanced" Required="false" Description="true when served over HTTPS">false</Config>
   <Config Name="Cleanup interval" Target="CLEANUP_INTERVAL" Default="10m" Type="Variable" Display="advanced" Required="false">10m</Config>
+  <Config Name="Trash days" Target="TRASH_DAYS" Default="30" Type="Variable" Display="advanced" Required="false" Description="Days before trashed items are deleted for good (0 = never)">30</Config>
+  <Config Name="Upload chunk size (MB)" Target="UPLOAD_CHUNK_MB" Default="16" Type="Variable" Display="advanced" Required="false" Description="Keep below your reverse proxy body limit">16</Config>
+  <Config Name="SSO header" Target="AUTH_PROXY_HEADER" Default="" Type="Variable" Display="advanced" Required="false" Description="Remote-User to enable Tinyauth / forward-auth SSO"></Config>
+  <Config Name="Trusted proxies" Target="TRUSTED_PROXIES" Default="" Type="Variable" Display="advanced" Required="false" Description="Required with SSO: your reverse proxy IP or Docker subnet (comma-separated)"></Config>
+  <Config Name="SSO admin groups" Target="AUTH_PROXY_ADMIN_GROUPS" Default="" Type="Variable" Display="advanced" Required="false" Description="Groups from Remote-Groups that are admins"></Config>
+  <Config Name="SSO logout URL" Target="AUTH_LOGOUT_URL" Default="" Type="Variable" Display="advanced" Required="false"></Config>
+  <Config Name="Disable password login" Target="DISABLE_PASSWORD_LOGIN" Default="false" Type="Variable" Display="advanced" Required="false">false</Config>
 </Container>
