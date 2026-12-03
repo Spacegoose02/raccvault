@@ -66,7 +66,7 @@ func main() {
 			log.Fatalf("create data dir: %v", err)
 		}
 	}
-	store, err := openStore(filepath.Join(cfg.DataDir, "pawload.db"))
+	store, err := openStore(filepath.Join(cfg.DataDir, "raccvault.db"))
 	if err != nil {
 		log.Fatalf("open database: %v", err)
 	}
@@ -96,7 +96,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	log.Printf("pawload listening on %s (data: %s)", cfg.Addr, cfg.DataDir)
+	log.Printf("raccvault listening on %s (data: %s)", cfg.Addr, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

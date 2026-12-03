@@ -1,14 +1,14 @@
 services:
-  pawload:
+  raccvault:
     build: .
-    image: pawload:latest
-    container_name: pawload
+    image: raccvault:latest
+    container_name: raccvault
     restart: unless-stopped
     user: "99:100"            # Unraid nobody:users; change if your share uses other ownership
     ports:
       - "8080:8080"
     volumes:
-      - /mnt/user/appdata/pawload:/data
+      - /mnt/user/appdata/raccvault:/data
     environment:
       ADMIN_USER: admin
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}

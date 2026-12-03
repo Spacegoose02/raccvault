@@ -141,7 +141,7 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, *User)) http.Ha
 	return func(w http.ResponseWriter, r *http.Request) {
 		// CSRF defence: state-changing API calls must carry a custom header,
 		// which browsers will not send cross-origin without a CORS preflight.
-		if r.Method != http.MethodGet && r.Header.Get("X-Requested-With") != "pawload" {
+		if r.Method != http.MethodGet && r.Header.Get("X-Requested-With") != "raccvault" {
 			httpError(w, http.StatusForbidden, "missing X-Requested-With header")
 			return
 		}
@@ -164,7 +164,7 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, *User)) http.Ha
 }
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-Requested-With") != "pawload" {
+	if r.Header.Get("X-Requested-With") != "raccvault" {
 		httpError(w, http.StatusForbidden, "missing X-Requested-With header")
 		return
 	}

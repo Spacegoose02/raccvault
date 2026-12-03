@@ -4,7 +4,7 @@ let config = { public_url: '', max_upload_bytes: 0 };
 let currentFile = null;
 
 async function api(method, path, body) {
-  const opts = { method, headers: { 'X-Requested-With': 'pawload' }, credentials: 'same-origin' };
+  const opts = { method, headers: { 'X-Requested-With': 'raccvault' }, credentials: 'same-origin' };
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   const res = await fetch(path, opts);
   if (res.status === 401 && path !== '/api/login') { showLogin(); throw new Error('not logged in'); }
@@ -157,7 +157,7 @@ function uploadOne(file) {
     const fd = new FormData(); fd.append('file', file);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/files?expires_in_hours=${$('#file-expiry').value}`);
-    xhr.setRequestHeader('X-Requested-With', 'pawload');
+    xhr.setRequestHeader('X-Requested-With', 'raccvault');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.value = (e.loaded / e.total) * 100; };
     xhr.onload = () => {
       if (xhr.status === 201) { row.remove(); resolve(); }

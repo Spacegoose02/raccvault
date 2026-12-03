@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/logo.png" alt="Pawload logo" width="200"></p>
+<p align="center"><img src="docs/logo.png" alt="RaccVault logo" width="200"></p>
 
-# Pawload
+# RaccVault
 
 Self-hosted file sharing for Docker / Unraid. Upload files, then hand out share links that can expire, need a password, or stop working after N downloads.
 
@@ -21,8 +21,8 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 ### Option A: docker compose (Compose Manager plugin or CLI)
 
 ```sh
-git clone <your forgejo url>/pawload.git /mnt/user/appdata/pawload-src
-cd /mnt/user/appdata/pawload-src
+git clone <your forgejo url>/raccvault.git /mnt/user/appdata/raccvault-src
+cd /mnt/user/appdata/raccvault-src
 echo "ADMIN_PASSWORD=change-me" > .env
 docker compose up -d --build
 ```
@@ -31,9 +31,9 @@ Open `http://<unraid-ip>:8080` and sign in as `admin`.
 
 ### Option B: Unraid Docker template
 
-1. Build the image on the server: `docker build -t pawload:latest /mnt/user/appdata/pawload-src`
-2. Copy `unraid/pawload.xml` to `/boot/config/plugins/dockerMan/templates-user/my-pawload.xml`
-3. Docker tab, Add Container, pick **pawload** from the template list, set the admin password, Apply.
+1. Build the image on the server: `docker build -t raccvault:latest /mnt/user/appdata/raccvault-src`
+2. Copy `unraid/raccvault.xml` to `/boot/config/plugins/dockerMan/templates-user/my-raccvault.xml`
+3. Docker tab, Add Container, pick **raccvault** from the template list, set the admin password, Apply.
 
 ### Behind a reverse proxy
 
