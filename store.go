@@ -284,8 +284,22 @@ func (s *Store) ensureAdmin(username, password string) error {
 			if err != nil {
 				return err
 			}
-			_, err = s.db.Exec(`UPDATE users SET password_hash=?, is_admin=1 WHERE username=?`, string(hash), username)
-			return err
+			res, err := s.db.Exec(`UPDATE users SET password_hash=?, is_admin=1, disabled=0 WHERE username=? COLLATE NOCASE AND auth_source='local'`, string(hash), username)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				// The admin was renamed in the app: reset the first local admin
+				// instead of creating a second account named ADMIN_USER.
+				res, err = s.db.Exec(`UPDATE users SET password_hash=?, is_admin=1, disabled=0 WHERE id=(SELECT MIN(id) FROM users WHERE auth_source='local' AND is_admin=1)`, string(hash))
+				if err != nil {
+					return err
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					log.Printf("ADMIN_PASSWORD set: reset the password of the first local admin (no user named %q)", username)
+				}
+			}
+			return nil
 		}
 		return nil
 	}

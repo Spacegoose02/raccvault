@@ -75,7 +75,8 @@ window.RVAdmin = (function () {
     editing = u;
     const f = $('#user-form'); f.reset();
     $('#user-title').textContent = u ? `Edit ${u.username}` : 'Add user';
-    f.username.value = u ? u.username : ''; f.username.disabled = !!u;
+    f.username.value = u ? u.username : ''; f.username.disabled = !!u && u.auth_source === 'proxy';
+    f.display_name.value = u ? (u.display_name || '') : '';
     f.email.value = u ? u.email : '';
     f.password.placeholder = u ? 'leave empty to keep' : '';
     f.quota_mb.value = u && u.quota_mb != null ? u.quota_mb : '';
@@ -90,15 +91,18 @@ window.RVAdmin = (function () {
     const quota = f.quota_mb.value === '' ? -1 : Number(f.quota_mb.value);
     try {
       if (editing) {
-        const body = { email: f.email.value, quota_mb: quota };
+        const body = { email: f.email.value, quota_mb: quota, display_name: f.display_name.value };
+        if (!f.username.disabled) body.username = f.username.value;
         if (!f.is_admin.disabled) body.is_admin = f.is_admin.checked;
         if (f.password.value) body.password = f.password.value;
         await api('PATCH', `/api/admin/users/${editing.id}`, body);
       } else {
-        await api('POST', '/api/admin/users', { username: f.username.value, email: f.email.value, password: f.password.value,
+        const nu = await api('POST', '/api/admin/users', { username: f.username.value, email: f.email.value, password: f.password.value,
           is_admin: f.is_admin.checked, quota_mb: quota < 0 ? null : quota });
+        if (f.display_name.value.trim()) await api('PATCH', `/api/admin/users/${nu.id}`, { display_name: f.display_name.value });
       }
       $('#user-dialog').close(); loadUsers();
+      if (editing && editing.id === window.RV_ME) $('#username').textContent = f.display_name.value.trim() || f.username.value.trim();
     } catch (err) { report(err); }
   });
 
