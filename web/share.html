@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{if .File}}{{.File.Name}} · {{end}}Pawload</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/favicon.svg">
+</head>
+<body>
+<header><h1>Pawload</h1></header>
+<main>
+<section class="card narrow center">
+{{if .Unavailable}}
+  <h2>Link unavailable</h2>
+  <p class="muted">{{.Unavailable}}</p>
+{{else}}
+  <div class="file-icon">📄</div>
+  <h2 class="filename">{{.File.Name}}</h2>
+  <p class="muted">{{humanSize .File.Size}}{{if .ExpiresAt}} · link expires {{.ExpiresAt}}{{end}}{{if .Share.MaxDownloads}} · {{.Remaining}} download{{if ne .Remaining 1}}s{{end}} left{{end}}</p>
+  {{if .Locked}}
+    <form method="post">
+      <label>This file is password protected <input name="password" type="password" autofocus required></label>
+      {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+      <button type="submit">Unlock</button>
+    </form>
+  {{else}}
+    <a class="button" href="/s/{{.Share.Token}}/download">Download</a>
+    <p class="checksum">SHA-256: <code>{{.File.SHA256}}</code></p>
+  {{end}}
+{{end}}
+</section>
+</main>
+</body>
+</html>

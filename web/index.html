@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawload</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/favicon.svg">
+</head>
+<body>
+<header>
+  <h1>Pawload</h1>
+  <div id="userbox" hidden><span id="username"></span> <button id="logout" class="link">Log out</button></div>
+</header>
+
+<main>
+  <section id="login-view" class="card narrow" hidden>
+    <h2>Sign in</h2>
+    <form id="login-form">
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error"></p>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="app-view" hidden>
+    <div class="card">
+      <div id="dropzone">
+        <p><strong>Drop files here</strong> or <label class="link">browse<input id="file-input" type="file" multiple hidden></label></p>
+        <label class="inline">Delete file after
+          <select id="file-expiry">
+            <option value="0">never</option>
+            <option value="1">1 hour</option>
+            <option value="24">1 day</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
+          </select>
+        </label>
+      </div>
+      <div id="uploads"></div>
+    </div>
+
+    <div class="card">
+      <h2>Files</h2>
+      <p id="empty" class="muted" hidden>No files yet.</p>
+      <table id="files">
+        <thead><tr><th>Name</th><th>Size</th><th>Uploaded</th><th>Expires</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog id="share-dialog">
+  <form id="share-form" method="dialog">
+    <h2>Create share link</h2>
+    <p class="muted" id="share-filename"></p>
+    <label>Link expires after
+      <select name="expires_in_hours">
+        <option value="1">1 hour</option>
+        <option value="24">1 day</option>
+        <option value="168" selected>7 days</option>
+        <option value="720">30 days</option>
+        <option value="0">never</option>
+      </select>
+    </label>
+    <label>Password (optional) <input name="password" type="password" autocomplete="new-password"></label>
+    <label>Max downloads (optional, 1 = burn after reading) <input name="max_downloads" type="number" min="0" placeholder="unlimited"></label>
+    <div class="actions">
+      <button type="button" class="secondary" id="share-cancel">Cancel</button>
+      <button type="submit" value="ok">Create link</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

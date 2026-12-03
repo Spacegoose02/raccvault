@@ -1,0 +1,21 @@
+services:
+  pawload:
+    build: .
+    image: pawload:latest
+    container_name: pawload
+    restart: unless-stopped
+    user: "99:100"            # Unraid nobody:users; change if your share uses other ownership
+    ports:
+      - "8080:8080"
+    volumes:
+      - /mnt/user/appdata/pawload:/data
+    environment:
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # Public base URL used for share links (your reverse proxy domain)
+      PUBLIC_URL: ""
+      # 0 = unlimited
+      MAX_UPLOAD_MB: "0"
+      # Set to "true" once you serve over HTTPS
+      SECURE_COOKIES: "false"
+      CLEANUP_INTERVAL: 10m

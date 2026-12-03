@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+//go:embed web
+var webFS embed.FS
+
+type Config struct {
+	Addr            string
+	DataDir         string
+	PublicURL       string
+	AdminUser       string
+	AdminPassword   string
+	MaxUploadBytes  int64
+	CleanupInterval time.Duration
+	SessionTTL      time.Duration
+	SecureCookies   bool
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func loadConfig() Config {
+	maxMB, _ := strconv.ParseInt(env("MAX_UPLOAD_MB", "0"), 10, 64)
+	cleanup, err := time.ParseDuration(env("CLEANUP_INTERVAL", "10m"))
+	if err != nil {
+		log.Fatalf("bad CLEANUP_INTERVAL: %v", err)
+	}
+	ttl, err := time.ParseDuration(env("SESSION_TTL", "720h"))
+	if err != nil {
+		log.Fatalf("bad SESSION_TTL: %v", err)
+	}
+	return Config{
+		Addr:            env("LISTEN_ADDR", ":8080"),
+		DataDir:         env("DATA_DIR", "/data"),
+		PublicURL:       env("PUBLIC_URL", ""),
+		AdminUser:       env("ADMIN_USER", "admin"),
+		AdminPassword:   os.Getenv("ADMIN_PASSWORD"),
+		MaxUploadBytes:  maxMB * 1024 * 1024,
+		CleanupInterval: cleanup,
+		SessionTTL:      ttl,
+		SecureCookies:   env("SECURE_COOKIES", "false") == "true",
+	}
+}
+
+func main() {
+	cfg := loadConfig()
+	for _, d := range []string{"files", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o750); err != nil {
+			log.Fatalf("create data dir: %v", err)
+		}
+	}
+	store, err := openStore(filepath.Join(cfg.DataDir, "pawload.db"))
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.ensureAdmin(cfg.AdminUser, cfg.AdminPassword); err != nil {
+		log.Fatalf("admin setup: %v", err)
+	}
+
+	app, err := newApp(cfg, store)
+	if err != nil {
+		log.Fatalf("init: %v", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go app.cleanupLoop(ctx)
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           app.routes(),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+	log.Printf("pawload listening on %s (data: %s)", cfg.Addr, cfg.DataDir)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
