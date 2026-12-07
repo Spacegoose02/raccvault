@@ -340,6 +340,15 @@ const dz = $('#dropzone');
 dz.addEventListener('drop', (e) => uploadAll([...e.dataTransfer.files]));
 $('#file-input').addEventListener('change', (e) => { uploadAll([...e.target.files]); e.target.value = ''; });
 
+// Paste (Ctrl+V / Cmd+V) uploads copied photos, screenshots and files into the open folder.
+$$('.paste-key').forEach((k) => (k.textContent = RVUpload.pasteKey));
+RVUpload.onPaste((files) => {
+  if ($('#files-view').hidden || document.querySelector('dialog[open]')) return false;
+  flashDropzone(dz);
+  uploadAll(files);
+});
+function flashDropzone(z) { z.classList.add('pasted'); setTimeout(() => z.classList.toggle('pasted', false), 600); }
+
 let queue = Promise.resolve();
 function uploadAll(files) {
   const folder = currentFolder;

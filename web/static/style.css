@@ -135,3 +135,6 @@ dialog .spacer { flex:1; }
 #versions td { vertical-align:middle; }
 .error.center:empty { display:none; }
 @media (max-width:720px) { .grid2 { grid-template-columns:1fr; } }
+
+kbd { font:12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding:2px 6px; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; background:rgba(255,255,255,.04); white-space:nowrap; }
+#dropzone.pasted { border-color:var(--orange); background:rgba(204,85,0,.08); }

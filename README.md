@@ -8,7 +8,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 
 ## Features
 
-- **Uploads** that are chunked and resumable: drag and drop, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
+- **Uploads** that are chunked and resumable: drag and drop, paste a copied photo or screenshot with Ctrl+V / ⌘V, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
 - **Folders** with breadcrumbs, rename and move
 - **Share links** for files *or whole folders*: expiry (1h / 1d / 7d / 30d / never), optional password, optional download limit (1 = burn after reading). Folder links list every file and offer a one-click **.zip** built on the fly
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages

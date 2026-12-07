@@ -96,5 +96,57 @@ window.RVUpload = (function () {
     }
   }
 
-  return { upload };
+  // ---------- clipboard paste ----------
+  // Screenshots and "Copy image" put a file on the clipboard with a generic
+  // name such as image.png. Those get a timestamped name so several pastes
+  // don't collide; files copied in Explorer/Finder keep their real names.
+  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+    'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'image/heic': 'heic', 'image/tiff': 'tiff' };
+  const GENERIC = /^(image|blob|clipboard|untitled|screenshot)?(\.[a-z0-9]+)?$/i;
+  let lastStamp = '', stampCount = 0;
+
+  function stamp() {
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    const s = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    stampCount = s === lastStamp ? stampCount + 1 : 0; lastStamp = s;
+    return stampCount ? `${s}-${stampCount + 1}` : s;
+  }
+
+  function isTextTarget(t) {
+    return t && (t.isContentEditable || t.tagName === 'TEXTAREA' ||
+      (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'range', 'color'].includes(t.type)));
+  }
+
+  // pastedFiles(event) returns the files on the clipboard, renamed where needed,
+  // or [] when the paste should be left alone (no files, or text going into a field).
+  function pastedFiles(e) {
+    const cd = e.clipboardData;
+    if (!cd) return [];
+    let files = [...(cd.files || [])];
+    if (!files.length) {
+      files = [...(cd.items || [])].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+    }
+    if (!files.length) return [];
+    // Copying from Word or a web page can put text and an image on the clipboard;
+    // when the cursor is in a text field, let the text paste happen as normal.
+    if (isTextTarget(e.target) && cd.types && [...cd.types].includes('text/plain')) return [];
+    return files.map((f) => {
+      if (f.name && !GENERIC.test(f.name)) return f;
+      const ext = EXT[f.type] || (f.name.match(/\.([a-z0-9]+)$/i) || [])[1] || 'bin';
+      return new File([f], `pasted-${stamp()}.${ext}`, { type: f.type, lastModified: Date.now() });
+    });
+  }
+
+  // onPaste(handler) calls handler(files) for every paste that carries files.
+  function onPaste(handler) {
+    document.addEventListener('paste', (e) => {
+      const files = pastedFiles(e);
+      if (!files.length) return;
+      if (handler(files, e) !== false) e.preventDefault();
+    });
+  }
+
+  const pasteKey = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘V' : 'Ctrl+V';
+
+  return { upload, pastedFiles, onPaste, pasteKey };
 })();

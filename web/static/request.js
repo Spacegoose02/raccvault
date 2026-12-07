@@ -34,5 +34,10 @@
   ['dragenter', 'dragover'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove('over'); }));
   dz.addEventListener('drop', (e) => uploadAll(e.dataTransfer.files));
+  document.querySelectorAll('.paste-key').forEach((k) => (k.textContent = RVUpload.pasteKey));
+  RVUpload.onPaste((files) => {
+    dz.classList.add('pasted'); setTimeout(() => dz.classList.toggle('pasted', false), 600);
+    uploadAll(files);
+  });
   document.getElementById('file-input').addEventListener('change', (e) => { uploadAll([...e.target.files]); e.target.value = ''; });
 })();
