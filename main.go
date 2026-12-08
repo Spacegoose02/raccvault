@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +17,9 @@ import (
 
 //go:embed web
 var webFS embed.FS
+
+// version is set at build time with -ldflags "-X main.version=..."
+var version = "dev"
 
 type Config struct {
 	Addr            string
@@ -84,6 +88,10 @@ func loadConfig() Config {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version") {
+		fmt.Println("raccvault", version)
+		return
+	}
 	cfg := loadConfig()
 	for _, d := range []string{"blobs", "thumbs", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o750); err != nil {
@@ -121,7 +129,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 	}()
-	log.Printf("raccvault listening on %s (data: %s)", cfg.Addr, cfg.DataDir)
+	log.Printf("raccvault %s listening on %s (data: %s)", version, cfg.Addr, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

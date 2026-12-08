@@ -93,6 +93,7 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", a.serveIndex)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(version)) })
 
 	mux.HandleFunc("GET /api/auth/options", a.handleAuthOptions)
 	mux.HandleFunc("GET /auth/oidc/{id}/login", a.handleOIDCLogin)
