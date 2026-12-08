@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -97,15 +98,39 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) 
 		httpError(w, http.StatusBadRequest, "you can't remove your own admin role or disable yourself")
 		return
 	}
+	oldName := t.Username
+	if up.Username != nil {
+		n := strings.TrimSpace(*up.Username)
+		if n == t.Username {
+			up.Username = nil
+		} else {
+			if !validName(n) || strings.ContainsAny(n, " @") {
+				httpError(w, http.StatusBadRequest, "username can't be empty or contain spaces, @ or slashes")
+				return
+			}
+			if t.AuthSource == "proxy" {
+				httpError(w, http.StatusBadRequest, "header SSO users are matched by username, so they can't be renamed here; rename them in your SSO provider")
+				return
+			}
+			up.Username = &n
+		}
+	}
 	if up.Password != nil && *up.Password != "" && len(*up.Password) < 8 {
 		httpError(w, http.StatusBadRequest, "password must be at least 8 characters")
 		return
 	}
 	if err := a.store.updateUser(t.ID, up); err != nil {
+		if errors.Is(err, errUsernameTaken) {
+			httpError(w, http.StatusConflict, err.Error())
+			return
+		}
 		serverError(w, err)
 		return
 	}
 	var changes []string
+	if up.Username != nil {
+		changes = append(changes, "renamed from "+oldName+" to "+*up.Username)
+	}
 	if up.IsAdmin != nil {
 		changes = append(changes, map[bool]string{true: "made admin", false: "admin removed"}[*up.IsAdmin])
 	}

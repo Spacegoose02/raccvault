@@ -116,7 +116,7 @@ func (s *Store) createUser(username, password, email string, admin bool, quota *
 		username, hash, admin, now(), email, nullInt(quota))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return nil, errors.New("that username is taken")
+			return nil, errUsernameTaken
 		}
 		return nil, err
 	}
@@ -130,9 +130,33 @@ type userUpdate struct {
 	QuotaMB  *int64  `json:"quota_mb"` // -1 = use default
 	Password *string `json:"password"`
 	Email    *string `json:"email"`
+	Username *string `json:"username"`
+	Display  *string `json:"display_name"`
 }
 
+var errUsernameTaken = errors.New("that username is taken")
+
 func (s *Store) updateUser(id int64, up userUpdate) error {
+	if up.Username != nil {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username=? COLLATE NOCASE AND id!=?`, *up.Username, id).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return errUsernameTaken
+		}
+		if _, err := s.db.Exec(`UPDATE users SET username=? WHERE id=?`, *up.Username, id); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE") {
+				return errUsernameTaken
+			}
+			return err
+		}
+	}
+	if up.Display != nil {
+		if _, err := s.db.Exec(`UPDATE users SET display_name=? WHERE id=?`, strings.TrimSpace(*up.Display), id); err != nil {
+			return err
+		}
+	}
 	if up.IsAdmin != nil {
 		if _, err := s.db.Exec(`UPDATE users SET is_admin=? WHERE id=?`, *up.IsAdmin, id); err != nil {
 			return err

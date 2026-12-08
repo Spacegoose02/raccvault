@@ -108,7 +108,7 @@ These seed the in-app settings on first start only, except where noted.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ADMIN_USER` | `admin` | Created on first start |
+| `ADMIN_USER` | `admin` | Created on first start. You can rename it later in Admin, Users; a later `ADMIN_PASSWORD` then resets the renamed admin instead of making a new one |
 | `ADMIN_PASSWORD` | random, printed in the log | Setting it on a later start resets the password |
 | `DATA_DIR` | `/data` | SQLite database plus `blobs/`, `thumbs/` and `tmp/` |
 | `LISTEN_ADDR` | `:8080` | |
