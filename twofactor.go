@@ -37,7 +37,6 @@ CREATE TABLE recovery_codes (
 );
 `
 
-
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 func newTOTPSecret() string {
