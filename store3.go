@@ -104,6 +104,15 @@ func (s *Store) listUsers() ([]*User, error) {
 }
 
 func (s *Store) createUser(username, password, email string, admin bool, quota *int64) (*User, error) {
+	// Sign-in matches usernames case-insensitively, so "Bob" and "bob" must
+	// not both exist.
+	var taken int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username=? COLLATE NOCASE`, username).Scan(&taken); err != nil {
+		return nil, err
+	}
+	if taken > 0 {
+		return nil, errUsernameTaken
+	}
 	hash := "!"
 	if password != "" {
 		b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)

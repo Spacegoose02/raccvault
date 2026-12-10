@@ -133,6 +133,15 @@ These seed the in-app settings on first start only, except where noted.
 DATA_DIR=./data ADMIN_PASSWORD=dev go run .
 ```
 
+### Tests
+
+```sh
+go test ./...          # about 12 s
+go test -race ./...    # slower, catches data races
+```
+
+Each test starts its own server on a throwaway data folder and drives the real HTTP API, so tests cover uploads (chunked, resumed, multipart), deduplication, versions, folders and trash, share links (passwords, limits, expiry, folder zips), request links, admin and settings, forward-auth SSO, cleanup, and upgrading an MVP database. CI runs them on every push (`.github/workflows/test.yml`; Gitea and Forgejo Actions read that folder too).
+
 ## Roadmap
 
 See [PLAN.md](PLAN.md).
