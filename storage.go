@@ -173,3 +173,16 @@ func (a *App) kick() {
 	default:
 	}
 }
+
+// emptyTemp makes an empty temp file (for commitFile when the blob is
+// already stored).
+func (a *App) emptyTemp() (string, error) {
+	f, err := os.CreateTemp(filepath.Join(a.cfg.DataDir, "tmp"), "stream-*")
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	return f.Name(), nil
+}
+
+func pathExists(p string) bool { _, err := os.Stat(p); return err == nil }

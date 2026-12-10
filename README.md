@@ -95,6 +95,40 @@ Run a ClamAV container next to RaccVault, for example:
 
 Then in **Admin, Settings, Malware scanning** turn it on, set the address to `clamav:3310` (or `<unraid ip>:3310`), and click **Test** to send the harmless EICAR test file. New uploads are scanned in the background; infected files are blocked from download or deleted, depending on the setting.
 
+## Sync app (Windows, Linux, macOS)
+
+`raccvault-sync` keeps a folder on your computer and a folder in RaccVault in step, both ways. It's one small program with no installer.
+
+1. In RaccVault, open Account (click your name) and create an API token.
+2. Link a folder:
+   ```sh
+   raccvault-sync setup -server https://files.example.com -token rv_... -remote "Laptop/Documents" -dir ~/Vault
+   ```
+3. Sync now with `raccvault-sync once -dir ~/Vault`, or leave `raccvault-sync watch -dir ~/Vault -every 1m` running.
+
+How it behaves:
+- Edits on either side travel to the other. Edits on the server become new versions, so older copies stay restorable.
+- Deleting a file on one side deletes it on the other; on the server it goes to the trash first.
+- If the same file changed on both sides, both are kept: yours is renamed `name (conflict PC-NAME 2026-12-10 1430).ext`.
+- Moved or copied files aren't uploaded again when the server already has the content.
+- `.syncignore` in the folder lists what to skip (Thumbs.db, .DS_Store, Office lock files, node_modules and .git by default).
+- If more than half the synced files suddenly vanish (say a USB drive isn't plugged in), it refuses to delete them on the server unless you pass `-allow-mass-delete`.
+
+Start it automatically: on Windows, add a Task Scheduler task "At log on" running `raccvault-sync.exe watch -dir "C:\Users\you\Vault"`. On Linux, a systemd user service:
+
+```ini
+# ~/.config/systemd/user/raccvault-sync.service
+[Unit]
+Description=RaccVault sync
+[Service]
+ExecStart=%h/bin/raccvault-sync watch -dir %h/Vault -quiet
+Restart=on-failure
+[Install]
+WantedBy=default.target
+```
+
+Build it with `go build ./cmd/raccvault-sync` (cross-compile with `GOOS=windows`).
+
 ## API for scripts
 
 Create an API token under Account (click your name) and send it as a bearer token; no cookie or extra header needed:
