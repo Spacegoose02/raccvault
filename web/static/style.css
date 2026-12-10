@@ -35,8 +35,9 @@ button.link, label.link { background:none; color:var(--accent-text); padding:0; 
 table { width:100%; border-collapse:collapse; }
 th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
 th { color:var(--muted); font-weight:500; font-size:13px; }
-td.actions { white-space:nowrap; text-align:right; }
-td.name { word-break:break-all; }
+td.actions { text-align:right; }
+td.actions > * { margin:2px 0; }
+td.name { word-break:normal; overflow-wrap:anywhere; min-width:220px; }
 .shares { margin-top:6px; font-size:13px; }
 .share { display:flex; gap:8px; align-items:center; flex-wrap:wrap; color:var(--muted); }
 .share.inactive { opacity:.5; }
