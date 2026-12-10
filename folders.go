@@ -7,7 +7,6 @@ import (
 	"log"
 	"mime"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -133,6 +132,13 @@ func (a *App) streamZip(w http.ResponseWriter, d *Folder) {
 		serverError(w, err)
 		return
 	}
+	a.streamZipFiles(w, d.Name, files)
+}
+
+// streamZipFiles zips files (Path relative to the folder) under a top-level
+// folder called name.
+func (a *App) streamZipFiles(w http.ResponseWriter, name string, files []*File) {
+	d := &Folder{Name: name}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.Name + ".zip"}))
 	w.Header().Set("Cache-Control", "no-store")
@@ -156,7 +162,7 @@ func (a *App) streamZip(w http.ResponseWriter, d *Folder) {
 		if f.Scan == "infected" {
 			continue
 		}
-		fh, err := os.Open(a.blobPath(f.SHA256))
+		fh, err := a.openContent(f)
 		if err != nil {
 			log.Printf("zip open %s: %v", f.ID, err)
 			continue

@@ -27,36 +27,9 @@ func (a *App) handleCreateShare(w http.ResponseWriter, r *http.Request, u *User)
 		}
 		sh.FileID = &f.ID
 	}
-	var body struct {
-		ExpiresInHours float64 `json:"expires_in_hours"`
-		Password       string  `json:"password"`
-		MaxDownloads   int64   `json:"max_downloads"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		httpError(w, http.StatusBadRequest, "bad request")
+	sh.OwnerID = &u.ID
+	if !a.readShareOptions(w, r, sh, nil) {
 		return
-	}
-	exp, err := parseHours(body.ExpiresInHours)
-	if err != nil {
-		httpError(w, http.StatusBadRequest, "invalid expiry")
-		return
-	}
-	sh.ExpiresAt = exp
-	if body.MaxDownloads < 0 {
-		httpError(w, http.StatusBadRequest, "invalid max_downloads")
-		return
-	}
-	if body.MaxDownloads > 0 {
-		sh.MaxDownloads = &body.MaxDownloads
-	}
-	if body.Password != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
-		if err != nil {
-			httpError(w, http.StatusBadRequest, "password too long")
-			return
-		}
-		sh.PasswordHash = string(hash)
-		sh.HasPassword = true
 	}
 	if err := a.store.insertShare(sh); err != nil {
 		serverError(w, err)
@@ -66,7 +39,56 @@ func (a *App) handleCreateShare(w http.ResponseWriter, r *http.Request, u *User)
 	writeJSON(w, http.StatusCreated, sh)
 }
 
+// readShareOptions decodes expiry, password and download limit from the
+// request body into sh. extra, if given, receives the raw body too.
+func (a *App) readShareOptions(w http.ResponseWriter, r *http.Request, sh *Share, extra *string) bool {
+	var body struct {
+		ExpiresInHours float64 `json:"expires_in_hours"`
+		Password       string  `json:"password"`
+		MaxDownloads   int64   `json:"max_downloads"`
+		Path           string  `json:"path"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return false
+	}
+	if extra != nil {
+		*extra = body.Path
+	}
+	exp, err := parseHours(body.ExpiresInHours)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid expiry")
+		return false
+	}
+	sh.ExpiresAt = exp
+	if body.MaxDownloads < 0 {
+		httpError(w, http.StatusBadRequest, "invalid max_downloads")
+		return false
+	}
+	if body.MaxDownloads > 0 {
+		sh.MaxDownloads = &body.MaxDownloads
+	}
+	if body.Password != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
+		if err != nil {
+			httpError(w, http.StatusBadRequest, "password too long")
+			return false
+		}
+		sh.PasswordHash = string(hash)
+		sh.HasPassword = true
+	}
+	return true
+}
+
+// shareOwner is whoever owns the shared item; for library links (no owner
+// of their own) it's the person who made the link.
 func (a *App) shareOwner(sh *Share) (int64, error) {
+	if sh.LibraryID != nil {
+		if sh.OwnerID != nil {
+			return *sh.OwnerID, nil
+		}
+		return 0, nil
+	}
 	if sh.FileID != nil {
 		f, err := a.store.getFile(*sh.FileID)
 		if err != nil || f == nil {
@@ -122,6 +144,7 @@ type sharePage struct {
 	Unavailable string
 	Remaining   int64
 	CanPreview  bool
+	libDir      string // library folder shares: the folder on disk
 }
 
 func (a *App) unlockCookieName(sh *Share) string { return "rv_unlock_" + sh.ID }
@@ -157,6 +180,8 @@ func (a *App) loadShare(w http.ResponseWriter, r *http.Request) *sharePage {
 		reason = "This link has expired."
 	case !sh.Active():
 		reason = "This link has reached its download limit."
+	case sh.LibraryID != nil:
+		reason = a.loadLibraryShare(p)
 	case sh.FileID != nil:
 		f, err := a.store.getFile(*sh.FileID)
 		if err != nil {
@@ -217,6 +242,13 @@ func (a *App) target(w http.ResponseWriter, r *http.Request, p *sharePage) *File
 		}
 		return p.File
 	}
+	if p.libDir != "" {
+		if f := libraryShareTarget(p.libDir, r.PathValue("fileID")); f != nil {
+			return f
+		}
+		http.NotFound(w, r)
+		return nil
+	}
 	files, err := a.store.treeFiles(p.Folder.ID)
 	if err != nil {
 		serverError(w, err)
@@ -238,7 +270,7 @@ func (a *App) handleSharePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Folder != nil && !p.Locked {
-		files, err := a.store.treeFiles(p.Folder.ID)
+		files, err := a.shareFiles(p)
 		if err != nil {
 			serverError(w, err)
 			return
@@ -350,11 +382,32 @@ func (a *App) handleShareZip(w http.ResponseWriter, r *http.Request) {
 	if !a.countDownload(w, r, p.Share, "zip") {
 		return
 	}
-	a.streamZip(w, p.Folder)
+	files, err := a.shareFiles(p)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	a.streamZipFiles(w, p.Folder.Name, files)
+}
+
+// shareFiles lists everything inside a shared folder.
+func (a *App) shareFiles(p *sharePage) ([]*File, error) {
+	if p.libDir != "" {
+		files, _ := libTree(p.libDir)
+		return files, nil
+	}
+	return a.store.treeFiles(p.Folder.ID)
 }
 
 // shareLabel names what a share points at, for the audit log.
 func (a *App) shareLabel(sh *Share) string {
+	if sh.LibraryID != nil {
+		name := ""
+		if l := a.findLibrary(*sh.LibraryID); l != nil {
+			name = l.Name
+		}
+		return strings.TrimSuffix(name+":/"+sh.LibraryPath, "/")
+	}
 	if sh.FileID != nil {
 		if f, _ := a.store.getFile(*sh.FileID); f != nil {
 			return f.Name

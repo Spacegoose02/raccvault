@@ -93,3 +93,35 @@ func (s *Store) tokenUser(token string) (u *User, readOnly bool, err error) {
 	s.db.Exec(`UPDATE api_tokens SET last_used_at=? WHERE id=? AND (last_used_at IS NULL OR last_used_at<?)`, now(), id, now()-60)
 	return u, readOnly, nil
 }
+
+// v6: shares can point into a library (an existing folder on the server,
+// such as an Unraid share) and remember who made them.
+const migrationV6 = `
+CREATE TABLE shares_v6 (
+	id TEXT PRIMARY KEY,
+	token TEXT NOT NULL UNIQUE,
+	file_id TEXT REFERENCES files(id) ON DELETE CASCADE,
+	folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+	library_id TEXT,
+	library_path TEXT,
+	owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+	password_hash TEXT,
+	expires_at INTEGER,
+	max_downloads INTEGER,
+	download_count INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	CHECK ((file_id IS NOT NULL) + (folder_id IS NOT NULL) + (library_id IS NOT NULL) = 1)
+);
+INSERT INTO shares_v6(id,token,file_id,folder_id,owner_id,password_hash,expires_at,max_downloads,download_count,created_at)
+	SELECT sh.id, sh.token, sh.file_id, sh.folder_id, COALESCE(f.owner_id, d.owner_id),
+		sh.password_hash, sh.expires_at, sh.max_downloads, sh.download_count, sh.created_at
+	FROM shares sh LEFT JOIN files f ON f.id=sh.file_id LEFT JOIN folders d ON d.id=sh.folder_id;
+DROP TABLE shares;
+ALTER TABLE shares_v6 RENAME TO shares;
+CREATE INDEX idx_shares_file ON shares(file_id);
+CREATE INDEX idx_shares_folder ON shares(folder_id);
+CREATE INDEX idx_shares_library ON shares(library_id, library_path);
+CREATE INDEX idx_shares_owner ON shares(owner_id);
+`
+
+func init() { migrations = append(migrations, migrationV6) }

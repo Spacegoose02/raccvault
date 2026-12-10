@@ -80,6 +80,7 @@ async function init() {
   $('#username').textContent = u.display_name || u.username;
   $('#admin-tab').hidden = !u.is_admin;
   window.RV_ME = u.id;
+  api('GET', '/api/libraries').then((libs) => { $('#library-tab').hidden = !libs.length; }).catch(() => {});
   updateUsage();
   // SSO users sign out at the identity provider.
   $('#logout').hidden = u.auth_source === 'proxy' && !config.logout_url;
@@ -87,8 +88,8 @@ async function init() {
 }
 
 function route() {
-  const [view, arg] = location.hash.slice(1).split('/');
-  let v = ['files', 'shares', 'requests', 'trash', 'admin', 'account'].includes(view) ? view : 'files';
+  const [view, arg, ...rest] = location.hash.slice(1).split('/');
+  let v = ['files', 'library', 'shares', 'requests', 'trash', 'admin', 'account'].includes(view) ? view : 'files';
   if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
@@ -99,6 +100,7 @@ function route() {
   }
   if (v === 'shares') loadShares();
   if (v === 'account') loadAccount();
+  if (v === 'library') window.RVLibrary.show(arg, rest.map(decodeURIComponent).join('/'));
   if (v === 'requests') loadRequests();
   if (v === 'trash') loadTrash();
   if (v === 'admin') window.RVAdmin.show(arg || 'dashboard');
@@ -400,8 +402,9 @@ $('#move-form').addEventListener('submit', async (e) => {
 
 // ---------- share dialog ----------
 let sharing = null;
-function openShare(kind, id, name) {
-  sharing = { kind, id };
+// opts.url / opts.extra / opts.after let other views (the library) reuse the dialog.
+function openShare(kind, id, name, opts = {}) {
+  sharing = { kind, id, ...opts };
   $('#share-target').textContent = kind === 'folders' ? `📁 ${name} (with everything inside)` : name;
   $('#share-form').reset(); $('#share-dialog').showModal();
 }
@@ -409,14 +412,15 @@ $('#share-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
   try {
-    const sh = await api('POST', `/api/${sharing.kind}/${sharing.id}/shares`, {
+    const sh = await api('POST', sharing.url || `/api/${sharing.kind}/${sharing.id}/shares`, {
+      ...(sharing.extra || {}),
       expires_in_hours: Number(fd.get('expires_in_hours')),
       password: fd.get('password') || '',
       max_downloads: Number(fd.get('max_downloads') || 0),
     });
     $('#share-dialog').close();
     navigator.clipboard?.writeText(`${baseURL()}/s/${sh.token}`).catch(() => {});
-    loadFiles();
+    (sharing.after || loadFiles)();
   } catch (err) { report(err); }
 });
 
@@ -514,6 +518,7 @@ async function uploadOne(file, folder, expiry, ui) {
 // ---------- my shares view ----------
 const shareStatus = {
   active: ['working', 'ok'], expired: ['expired', 'muted'], used_up: ['limit reached', 'muted'], trashed: ['in trash', 'bad'],
+  missing: ['moved or deleted', 'bad'], turned_off: ['sharing turned off', 'bad'],
 };
 async function loadShares() {
   let list;
@@ -523,15 +528,19 @@ async function loadShares() {
   const tbody = $('#shares tbody'); tbody.replaceChildren();
   for (const s of shown) {
     const url = `${baseURL()}/s/${s.token}`;
-    const where = s.location ? `#files/${s.location}` : '#files';
+    let where = s.location ? `#files/${s.location}` : '#files';
+    if (s.kind === 'library') {
+      const parent = s.library_path.includes('/') ? s.library_path.slice(0, s.library_path.lastIndexOf('/')) : '';
+      where = `#library/${s.library_id}${parent ? `/${parent.split('/').map(encodeURIComponent).join('/')}` : ''}`;
+    }
     const [label, cls] = shareStatus[s.status] || [s.status, 'muted'];
     const bits = [];
     if (s.has_password) bits.push('🔒 password');
-    if (s.kind === 'file') bits.push(humanSize(s.size));
+    if (s.size) bits.push(humanSize(s.size));
     bits.push(`made ${fmtTime(s.created_at)}`);
     tbody.append(el('tr', { class: s.status === 'active' ? '' : 'inactive' },
       el('td', { class: 'name' },
-        el('div', {}, el('a', { href: where, class: 'folder-link' }, s.kind === 'folder' ? '📁 ' : '📄 ', s.name)),
+        el('div', {}, el('a', { href: where, class: 'folder-link' }, { folder: '📁 ', library: '🗄️ ' }[s.kind] || '📄 ', s.name)),
         el('div', { class: 'share' }, el('code', {}, url), el('button', { class: 'link', onclick: (e) => copy(url, e.target) }, 'copy')),
         el('div', { class: 'muted small' }, bits.join(' · '))),
       el('td', { class: 'nowrap' }, s.max_downloads ? `${s.download_count} of ${s.max_downloads}` : String(s.download_count)),
@@ -627,4 +636,5 @@ $('#empty-trash').addEventListener('click', async () => {
 
 init();
 
-window.RV = { api, el, $, $$, humanSize, fmtTime, report, copy, menu, folderOptions };
+window.RV = { api, el, $, $$, humanSize, fmtTime, report, copy, menu, folderOptions, openShare, sharesBlock, baseURL, nowSec };
+window.RV.sorting = () => sorting;

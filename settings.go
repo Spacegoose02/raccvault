@@ -27,6 +27,7 @@ type Settings struct {
 	AuditDays      int            `json:"audit_days"`
 	ClamAV         ClamAV         `json:"clamav"`
 	SMTP           SMTP           `json:"smtp"`
+	Libraries      []Library      `json:"libraries"`
 }
 
 type OIDCProvider struct {
@@ -106,6 +107,7 @@ func defaultSettings(cfg Config) Settings {
 		PublicURL:     cfg.PublicURL,
 		PasswordLogin: !cfg.DisableLocalLogin,
 		Providers:     []OIDCProvider{},
+		Libraries:     []Library{},
 		MaxUploadMB:   cfg.MaxUploadBytes >> 20,
 		TrashDays:     cfg.TrashDays,
 		MaxVersions:   10,
@@ -272,6 +274,8 @@ func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request, u *User)
 		"redirect_uri":   a.baseURL(r) + "/auth/oidc/callback",
 		"your_ip":        clientIP(r),
 		"force_password": os.Getenv("FORCE_PASSWORD_LOGIN") == "true",
+		"library_root":   a.cfg.LibraryRoot,
+		"library_dirs":   a.libraryDirs(),
 	})
 }
 
@@ -283,6 +287,13 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request, u *User)
 	}
 	old := a.settings()
 	if err := s.validate(old); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Libraries == nil {
+		s.Libraries = []Library{}
+	}
+	if err := a.validateLibraries(s.Libraries); err != nil {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}

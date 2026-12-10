@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"net/http"
+	"os"
 )
 
 // "My shares": every share link a user has made, in one place, with what it
@@ -10,7 +11,7 @@ import (
 
 type shareListing struct {
 	*Share
-	Kind     string  `json:"kind"` // "file" or "folder"
+	Kind     string  `json:"kind"` // "file", "folder" or "library"
 	Name     string  `json:"name"`
 	Size     int64   `json:"size,omitempty"`
 	Location *string `json:"location"` // folder to open in the file browser ("" / nil = top level)
@@ -19,14 +20,14 @@ type shareListing struct {
 
 func (s *Store) listUserShares(ownerID int64) ([]*shareListing, error) {
 	rows, err := s.db.Query(`SELECT `+shareCols+`,
-			COALESCE(f.name, d.name), COALESCE(f.size, 0),
+			COALESCE(f.name, d.name, ''), COALESCE(f.size, 0),
 			CASE WHEN f.id IS NOT NULL THEN f.folder_id ELSE d.id END,
 			COALESCE(f.deleted_at, d.deleted_at), f.id IS NOT NULL
 		FROM shares sh
 		LEFT JOIN files f ON f.id=sh.file_id
 		LEFT JOIN folders d ON d.id=sh.folder_id
-		WHERE COALESCE(f.owner_id, d.owner_id)=?
-		ORDER BY sh.created_at DESC, sh.rowid DESC`, ownerID)
+		WHERE (sh.library_id IS NULL AND COALESCE(f.owner_id, d.owner_id)=?) OR (sh.library_id IS NOT NULL AND sh.owner_id=?)
+		ORDER BY sh.created_at DESC, sh.rowid DESC`, ownerID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +49,8 @@ func (s *Store) listUserShares(ownerID int64) ([]*shareListing, error) {
 		l.Kind = "folder"
 		if isFile {
 			l.Kind = "file"
+		} else if sh.LibraryID != nil {
+			l.Kind = "library"
 		}
 		switch {
 		case deleted.Valid:
@@ -91,6 +94,23 @@ func (a *App) handleListShares(w http.ResponseWriter, r *http.Request, u *User) 
 	if err != nil {
 		serverError(w, err)
 		return
+	}
+	for _, l := range list {
+		if l.Kind != "library" {
+			continue
+		}
+		l.Name = a.shareLabel(l.Share)
+		lib := a.findLibrary(*l.LibraryID)
+		if lib == nil || !lib.AllowShares {
+			l.Status = "turned_off"
+			continue
+		}
+		abs, _, err := lib.resolve(l.LibraryPath)
+		if fi, serr := os.Stat(abs); err != nil || serr != nil {
+			l.Status = "missing"
+		} else if !fi.IsDir() {
+			l.Size = fi.Size()
+		}
 	}
 	writeJSON(w, http.StatusOK, list)
 }

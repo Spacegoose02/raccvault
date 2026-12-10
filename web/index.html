@@ -14,6 +14,7 @@
   <a class="brand" href="/"><img src="/static/logo.png" alt="" width="36" height="36"><span>Racc<b>Vault</b></span></a>
   <nav id="nav" hidden>
     <button class="tab" data-view="files">Files</button>
+    <button class="tab" data-view="library" id="library-tab" hidden>Library</button>
     <button class="tab" data-view="shares">My shares</button>
     <button class="tab" data-view="requests">Requests</button>
     <button class="tab" data-view="trash">Trash</button>
@@ -63,6 +64,25 @@
       <p id="empty" class="muted center" hidden>This folder is empty.</p>
       <table id="files">
         <thead><tr><th class="sortable" data-sort="name">Name</th><th class="sortable" data-sort="size">Size</th><th class="sortable" data-sort="added">Added</th><th>Expires</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="library-view" class="view" hidden>
+    <div class="card">
+      <div class="toolbar">
+        <nav id="lib-crumbs" class="crumbs"></nav>
+        <div class="toolbar-actions">
+          <select id="lib-picker" class="compact" aria-label="Library"></select>
+          <a id="lib-zip" class="button secondary" href="#">Download folder (.zip)</a>
+        </div>
+      </div>
+      <p class="muted small">Folders that already live on the server. They're read-only here: download, preview<span id="lib-share-note"> and make share links</span> without uploading copies.</p>
+      <p id="lib-empty" class="muted center" hidden>This folder is empty.</p>
+      <p id="lib-truncated" class="muted small" hidden>This folder has a lot in it; only the first 5,000 items are shown.</p>
+      <table id="lib">
+        <thead><tr><th class="sortable" data-sort="name">Name</th><th class="sortable" data-sort="size">Size</th><th class="sortable" data-sort="added">Modified</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -255,6 +275,14 @@
         </div>
 
         <div class="card">
+          <h2>Library (Unraid shares)</h2>
+          <p class="muted small">Offer folders that already exist on the server, such as Unraid user shares, without copying them into RaccVault. People can browse, preview, download and (if you allow it) make share links. RaccVault never changes them.
+            Map the host folder into the container at <code id="lib-root"></code>, read-only (for example <code>/mnt/user</code> → <code id="lib-root2"></code>), then add libraries below.</p>
+          <div id="libraries"></div>
+          <button type="button" class="secondary" id="add-library">Add library</button>
+        </div>
+
+        <div class="card">
           <h2>Email</h2>
           <p class="muted small">RaccVault emails people when someone uploads through their request links, when their share links are downloaded, when they're nearly out of space, and when the malware scanner blocks a file. Each person chooses which ones under Account.</p>
           <label class="check"><input type="checkbox" name="smtp_enabled"> Send email alerts</label>
@@ -286,6 +314,24 @@
   </section>
 </main>
 
+
+<dialog id="library-dialog">
+  <form id="library-form" method="dialog">
+    <h2 id="library-title">Add library</h2>
+    <label>Name <input name="name" required maxlength="100" placeholder="Media"></label>
+    <label>Folder <input name="path" required list="library-dirs" placeholder="/library/media"></label>
+    <datalist id="library-dirs"></datalist>
+    <label>Who can open it (usernames, comma-separated) <input name="users" placeholder="everyone"></label>
+    <p class="muted small">Leave empty for every user. Admins can always open every library.</p>
+    <label class="check"><input type="checkbox" name="allow_shares"> Allow public share links into this library</label>
+    <div class="actions">
+      <button type="button" class="danger" id="library-delete">Remove</button>
+      <span class="spacer"></span>
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Done</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="token-dialog">
   <form id="token-form" method="dialog">
@@ -421,5 +467,6 @@
 <script src="/static/uploader.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/admin.js"></script>
+<script src="/static/library.js"></script>
 </body>
 </html>

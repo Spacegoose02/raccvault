@@ -166,6 +166,10 @@ window.RVAdmin = (function () {
     f.smtp_security.value = m.security || 'starttls'; f.smtp_from.value = m.from || ''; f.smtp_username.value = m.username || '';
     f.smtp_password.value = ''; f.smtp_password.placeholder = m.has_password ? 'Saved. Leave empty to keep it' : '';
     $('#email-result').textContent = '';
+    $('#lib-root').textContent = d.library_root; $('#lib-root2').textContent = d.library_root;
+    $('#library-dirs').replaceChildren(...(d.library_dirs || []).map((p) => el('option', { value: p })));
+    settings.libraries = settings.libraries || [];
+    renderLibraries();
     $('#settings-status').textContent = '';
     renderProviders();
   }
@@ -180,6 +184,43 @@ window.RVAdmin = (function () {
     }
     if (!settings.providers.length) box.append(el('p', { class: 'muted small' }, 'No providers yet.'));
   }
+
+  function renderLibraries() {
+    const box = $('#libraries'); box.replaceChildren();
+    for (const l of settings.libraries) {
+      box.append(el('div', { class: 'provider' },
+        el('div', {}, el('strong', {}, `🗄️ ${l.name}`), el('div', { class: 'muted small' }, l.path),
+          el('div', { class: 'muted small' }, [l.users ? `only ${l.users}` : 'everyone', l.allow_shares ? 'share links allowed' : 'no share links'].join(' · '))),
+        el('button', { type: 'button', class: 'small secondary', onclick: () => openLibrary(l) }, 'Edit')));
+    }
+    if (!settings.libraries.length) box.append(el('p', { class: 'muted small' }, 'No libraries yet.'));
+  }
+  let editingLibrary = null;
+  function openLibrary(l) {
+    editingLibrary = l;
+    const f = $('#library-form'); f.reset();
+    $('#library-title').textContent = l ? `Edit ${l.name}` : 'Add library';
+    f.name.value = l ? l.name : ''; f.path.value = l ? l.path : ''; f.users.value = l ? l.users : '';
+    f.allow_shares.checked = l ? l.allow_shares : true;
+    $('#library-delete').hidden = !l;
+    $('#library-dialog').showModal();
+  }
+  $('#add-library').addEventListener('click', () => openLibrary(null));
+  $('#library-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const l = editingLibrary || { id: '' };
+    Object.assign(l, { name: f.name.value.trim(), path: f.path.value.trim(), users: f.users.value.trim(), allow_shares: f.allow_shares.checked });
+    if (!editingLibrary) settings.libraries.push(l);
+    $('#library-dialog').close(); renderLibraries();
+    $('#settings-status').textContent = 'Unsaved changes';
+  });
+  $('#library-delete').addEventListener('click', () => {
+    if (!confirm(`Remove ${editingLibrary.name}? Its share links stop working once you save. The files themselves are not touched.`)) return;
+    settings.libraries = settings.libraries.filter((x) => x !== editingLibrary);
+    $('#library-dialog').close(); renderLibraries();
+    $('#settings-status').textContent = 'Unsaved changes';
+  });
 
   let editingProvider = null;
   function openProvider(p) {

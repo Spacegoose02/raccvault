@@ -45,7 +45,7 @@
       <a class="button" href="/s/{{$tok}}/download">Download</a>
       {{if and .CanPreview (or (eq .File.Preview "pdf") (eq .File.Preview "text"))}}<a class="button secondary" href="/s/{{$tok}}/preview" target="_blank" rel="noopener">Open in browser</a>{{end}}
     </p>
-    <p class="checksum">SHA-256: <code>{{.File.SHA256}}</code></p>
+    {{if .File.SHA256}}<p class="checksum">SHA-256: <code>{{.File.SHA256}}</code></p>{{end}}
   {{else}}
     <p><a class="button" href="/s/{{$tok}}/zip">Download all (.zip)</a></p>
     {{if .Files}}

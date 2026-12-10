@@ -12,6 +12,8 @@ services:
       - "8080:8080"
     volumes:
       - /mnt/user/appdata/raccvault:/data
+      # Existing Unraid shares to offer as libraries (read-only). Pick them in the app.
+      - /mnt/user:/library:ro
     environment:
       ADMIN_USER: admin
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}

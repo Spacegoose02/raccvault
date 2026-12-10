@@ -397,6 +397,7 @@ type File struct {
 	Path      string   `json:"path,omitempty"` // relative path inside a shared folder
 	Shares    []*Share `json:"shares"`
 	unchanged bool     // set by commitFile when an upload matched the existing content
+	diskPath  string   // library files: served straight from this path
 }
 
 const fileCols = `f.id, f.owner_id, f.folder_id, f.name, f.size, f.sha256, f.mime, f.created_at, f.expires_at, f.deleted_at, f.request_id, f.uploader, f.version, f.scan_status, f.scan_detail, f.thumb`
@@ -758,6 +759,9 @@ type Share struct {
 	Token         string  `json:"token"`
 	FileID        *string `json:"file_id"`
 	FolderID      *string `json:"folder_id"`
+	LibraryID     *string `json:"library_id,omitempty"`
+	LibraryPath   string  `json:"library_path,omitempty"`
+	OwnerID       *int64  `json:"-"`
 	PasswordHash  string  `json:"-"`
 	HasPassword   bool    `json:"has_password"`
 	ExpiresAt     *int64  `json:"expires_at"`
@@ -777,15 +781,20 @@ func (sh *Share) Active() bool {
 	return true
 }
 
-const shareCols = `sh.id, sh.token, sh.file_id, sh.folder_id, COALESCE(sh.password_hash,''), sh.expires_at, sh.max_downloads, sh.download_count, sh.created_at`
+const shareCols = `sh.id, sh.token, sh.file_id, sh.folder_id, COALESCE(sh.password_hash,''), sh.expires_at, sh.max_downloads, sh.download_count, sh.created_at, sh.library_id, COALESCE(sh.library_path,''), sh.owner_id`
 
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
-	var file, folder sql.NullString
-	var exp, max sql.NullInt64
-	if err := sc.Scan(&sh.ID, &sh.Token, &file, &folder, &sh.PasswordHash, &exp, &max, &sh.DownloadCount, &sh.CreatedAt); err != nil {
+	var file, folder, lib sql.NullString
+	var exp, max, owner sql.NullInt64
+	if err := sc.Scan(&sh.ID, &sh.Token, &file, &folder, &sh.PasswordHash, &exp, &max, &sh.DownloadCount, &sh.CreatedAt,
+		&lib, &sh.LibraryPath, &owner); err != nil {
 		return nil, err
 	}
+	if lib.Valid {
+		sh.LibraryID = &lib.String
+	}
+	sh.OwnerID = ptrInt(owner)
 	if file.Valid {
 		sh.FileID = &file.String
 	}
@@ -815,8 +824,12 @@ func (s *Store) queryShares(q string, args ...any) ([]*Share, error) {
 }
 
 func (s *Store) insertShare(sh *Share) error {
-	_, err := s.db.Exec(`INSERT INTO shares(id,token,file_id,folder_id,password_hash,expires_at,max_downloads,download_count,created_at) VALUES(?,?,?,?,?,?,?,0,?)`,
-		sh.ID, sh.Token, sh.FileID, sh.FolderID, nullStr(sh.PasswordHash), nullInt(sh.ExpiresAt), nullInt(sh.MaxDownloads), sh.CreatedAt)
+	var lib any
+	if sh.LibraryID != nil {
+		lib = *sh.LibraryID
+	}
+	_, err := s.db.Exec(`INSERT INTO shares(id,token,file_id,folder_id,library_id,library_path,owner_id,password_hash,expires_at,max_downloads,download_count,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,0,?)`,
+		sh.ID, sh.Token, sh.FileID, sh.FolderID, lib, nullStr(sh.LibraryPath), nullInt(sh.OwnerID), nullStr(sh.PasswordHash), nullInt(sh.ExpiresAt), nullInt(sh.MaxDownloads), sh.CreatedAt)
 	return err
 }
 

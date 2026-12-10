@@ -42,6 +42,8 @@ type Config struct {
 
 	ChunkBytes int64
 	TrashDays  int
+
+	LibraryRoot string // existing folders (e.g. Unraid shares) can be offered from here
 }
 
 func env(key, def string) string {
@@ -75,6 +77,7 @@ func loadConfig() Config {
 		DisableLocalLogin: env("DISABLE_PASSWORD_LOGIN", "false") == "true",
 		ChunkBytes:        chunkMB * 1024 * 1024,
 		TrashDays:         trashDays,
+		LibraryRoot:       env("LIBRARY_ROOT", "/library"),
 		Addr:              env("LISTEN_ADDR", ":8080"),
 		DataDir:           env("DATA_DIR", "/data"),
 		PublicURL:         env("PUBLIC_URL", ""),

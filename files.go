@@ -298,6 +298,15 @@ func (a *App) handleOwnerPreview(w http.ResponseWriter, r *http.Request, u *User
 	}
 }
 
+// openContent opens a file's bytes: its blob, or the file on disk for
+// library files.
+func (a *App) openContent(f *File) (*os.File, error) {
+	if f.diskPath != "" {
+		return os.Open(f.diskPath)
+	}
+	return os.Open(a.blobPath(f.SHA256))
+}
+
 // serveFile sends a file as a download, or inline for previews. Inline
 // responses are sandboxed so an uploaded HTML/SVG file can never run script
 // on this origin.
@@ -306,14 +315,16 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, f *File, inline 
 		httpError(w, http.StatusForbidden, "this file was flagged by the malware scanner ("+f.ScanInfo+") and is blocked")
 		return
 	}
-	fh, err := os.Open(a.blobPath(f.SHA256))
+	fh, err := a.openContent(f)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	defer fh.Close()
 	h := w.Header()
-	h.Set("X-Checksum-SHA256", f.SHA256)
+	if f.SHA256 != "" {
+		h.Set("X-Checksum-SHA256", f.SHA256)
+	}
 	if inline && f.Preview != "" {
 		ct := f.Mime
 		if f.Preview == "text" {
