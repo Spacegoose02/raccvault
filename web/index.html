@@ -230,6 +230,18 @@
         <button class="danger" id="tfa-disable">Turn off</button>
       </div>
     </div>
+    <div class="card narrowish" id="dav-card">
+      <h2>Network drive (WebDAV)</h2>
+      <p class="muted small">Open your RaccVault files in Explorer, Finder, a Linux file manager, a phone file app or rclone, like a shared drive.</p>
+      <div class="share"><code id="dav-url"></code> <button class="link" id="dav-copy">copy</button></div>
+      <p class="small">Username: <strong id="dav-user"></strong>. Password: an <a href="#account" id="dav-token-link">API token</a> from below (a read-only token gives a read-only drive)<span id="dav-pass-note">, or your account password</span>.</p>
+      <details class="small muted"><summary>How to connect</summary>
+        <p><strong>Windows:</strong> File Explorer, This PC, Map network drive, "Connect to a website…", paste the address. Windows only does this over https.</p>
+        <p><strong>macOS:</strong> Finder, Go, Connect to Server (⌘K), paste the address.</p>
+        <p><strong>Linux:</strong> in Files/Dolphin use <code>davs://</code> instead of <code>https://</code>, or <code>rclone config</code> with type webdav, vendor "other".</p>
+        <p>Deleting from the drive moves things to your RaccVault trash. Overwriting a file keeps the old one as a version.</p>
+      </details>
+    </div>
     <div class="card narrowish" id="enc-card">
       <h2>Encrypted uploads</h2>
       <p class="muted small">Request links can encrypt files in the uploader's browser before they're sent, names included. The server only ever holds scrambled data; your browser decrypts them with a passphrase only you know.</p>

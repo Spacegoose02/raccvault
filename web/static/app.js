@@ -167,6 +167,9 @@ function loadAccount() {
   loadTokens();
   load2FA();
   RVEnc.loadCard();
+  $('#dav-url').textContent = `${baseURL()}/dav/`;
+  $('#dav-user').textContent = u.username;
+  $('#dav-pass-note').hidden = !u.has_password;
   if (window.RVAccountExtra) window.RVAccountExtra.forEach((fn) => fn());
 }
 $('#account-form').addEventListener('submit', async (e) => {
@@ -252,6 +255,8 @@ $('#token-form').addEventListener('submit', async (e) => {
     loadTokens();
   } catch (err) { report(err); }
 });
+$('#dav-copy').addEventListener('click', (e) => copy($('#dav-url').textContent, e.target));
+$('#dav-token-link').addEventListener('click', (e) => { e.preventDefault(); $('#new-token').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 $('#token-copy').addEventListener('click', (e) => copy($('#token-value').textContent, e.target));
 
 $('#logout').addEventListener('click', async () => {

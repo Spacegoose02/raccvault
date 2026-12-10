@@ -31,6 +31,8 @@ type App struct {
 	work     chan struct{} // wakes background workers (scans, thumbnails)
 	mail     notifier
 	tools    thumbTools
+	davMu    sync.Mutex
+	davCache map[string]davCached
 	maint    maintJob
 	jobs     sync.WaitGroup
 	jobCtx   context.Context
@@ -101,6 +103,9 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFS, "web/static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	dav := a.davHandler()
+	mux.Handle(davPrefix+"/", dav)
+	mux.Handle(davPrefix, http.RedirectHandler(davPrefix+"/", http.StatusMovedPermanently))
 	mux.HandleFunc("GET /sw.js", serveWeb("web/static/sw.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /manifest.webmanifest", serveWeb("web/static/manifest.webmanifest", "application/manifest+json"))
 	// Normally the service worker answers this; without one, just open the app.
@@ -507,6 +512,20 @@ type rateLimiter struct {
 
 func newRateLimiter(max int, window time.Duration) *rateLimiter {
 	return &rateLimiter{max: max, window: window, hits: map[string][]time.Time{}}
+}
+
+// blocked reports whether key is over the limit, without counting a hit.
+func (l *rateLimiter) blocked(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := time.Now().Add(-l.window)
+	n := 0
+	for _, t := range l.hits[key] {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n >= l.max
 }
 
 func (l *rateLimiter) allow(key string) bool {

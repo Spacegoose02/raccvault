@@ -13,6 +13,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Library**: browse, preview, download and share folders that already live on the server, such as Unraid user shares, without copying them in. Mounted read-only; admins choose which folders appear and who can open them
 - **Backups with an integrity check**: scheduled, incremental backups to a folder (only changed files are copied, the last N kept), a one-click downloadable backup, and a check that re-reads every stored file against its SHA-256. Admins are alerted if anything is damaged
 - **Two-factor sign-in** with any authenticator app, plus single-use recovery codes. Admins can reset it for someone who lost their phone
+- **WebDAV**: mount your files as a network drive in Windows Explorer, macOS Finder, Linux file managers, phone file apps or rclone (`/dav/`, sign in with an API token)
 - **API tokens** for scripts and the sync app, full or read-only, with expiry
 - **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
 - **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
@@ -101,6 +102,16 @@ Run a ClamAV container next to RaccVault, for example:
 ```
 
 Then in **Admin, Settings, Malware scanning** turn it on, set the address to `clamav:3310` (or `<unraid ip>:3310`), and click **Test** to send the harmless EICAR test file. New uploads are scanned in the background; infected files are blocked from download or deleted, depending on the setting.
+
+## Network drive (WebDAV)
+
+Your files are available over WebDAV at `https://files.example.com/dav/`. Sign in with your username and an **API token** (Account page); a read-only token gives a read-only drive. Your account password also works if you don't use two-factor sign-in.
+
+- **Windows**: This PC, Map network drive, "Connect to a website that you can use to store your documents and pictures", then the address. Windows needs https for this.
+- **macOS**: Finder, Go, Connect to Server, then the address.
+- **Linux**: `davs://files.example.com/dav/` in Files or Dolphin, or `rclone config` (type `webdav`, vendor `other`).
+
+Deletes go to your RaccVault trash, overwrites keep the old file as a version, and uploads count against your quota. `.DS_Store`, `._*`, `Thumbs.db` and `desktop.ini` files are refused, so they don't clutter your folders. Behind a reverse proxy, make sure it passes the WebDAV methods (PROPFIND, MKCOL, MOVE, COPY, LOCK) and doesn't limit upload size.
 
 ## Encrypted request links
 
