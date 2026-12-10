@@ -26,7 +26,7 @@
 - Admins could create a user whose name differed from an existing one only by case ("Bob" next to "bob"). Sign-in ignores case, so the two clashed. That's now refused.
 
 ### Under the hood
-- A test suite (`go test ./...`, 99 tests that drive the real HTTP API and the sync engine) and a CI workflow.
+- A test suite (`go test ./...`, 113 tests that drive the real HTTP API, the sync engine, WebDAV and S3, plus a Node test for the browser encryption) and a CI workflow.
 - Database schema v9 (alert preferences, API tokens, library shares, two-factor, encryption keys, sharing with people). Upgrades run automatically on first start; take a backup first.
 
 ## v1.0.0 (2026-12-08)
