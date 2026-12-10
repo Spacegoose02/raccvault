@@ -85,11 +85,12 @@ async function init() {
 
 function route() {
   const [view, arg] = location.hash.slice(1).split('/');
-  let v = ['files', 'requests', 'trash', 'admin'].includes(view) ? view : 'files';
+  let v = ['files', 'shares', 'requests', 'trash', 'admin'].includes(view) ? view : 'files';
   if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
   if (v === 'files') { currentFolder = arg || ''; loadFiles(); }
+  if (v === 'shares') loadShares();
   if (v === 'requests') loadRequests();
   if (v === 'trash') loadTrash();
   if (v === 'admin') window.RVAdmin.show(arg || 'dashboard');
@@ -424,6 +425,48 @@ async function uploadOne(file, folder, expiry, ui) {
     ui.label.textContent = `${file.name}: ${err.message}`; ui.label.className = 'error'; ui.bar.remove();
   }
 }
+
+// ---------- my shares view ----------
+const shareStatus = {
+  active: ['working', 'ok'], expired: ['expired', 'muted'], used_up: ['download limit reached', 'muted'], trashed: ['in trash', 'bad'],
+};
+async function loadShares() {
+  let list;
+  try { list = await api('GET', '/api/shares'); } catch (err) { report(err); return; }
+  const filter = $('#shares-filter').value;
+  const shown = list.filter((s) => filter === 'all' || (filter === 'active') === (s.status === 'active'));
+  const tbody = $('#shares tbody'); tbody.replaceChildren();
+  for (const s of shown) {
+    const url = `${baseURL()}/s/${s.token}`;
+    const where = s.location ? `#files/${s.location}` : '#files';
+    const [label, cls] = shareStatus[s.status] || [s.status, 'muted'];
+    const bits = [];
+    if (s.has_password) bits.push('🔒 password');
+    if (s.kind === 'file') bits.push(humanSize(s.size));
+    bits.push(`made ${fmtTime(s.created_at)}`);
+    tbody.append(el('tr', { class: s.status === 'active' ? '' : 'inactive' },
+      el('td', { class: 'name' },
+        el('div', {}, el('a', { href: where, class: 'folder-link' }, s.kind === 'folder' ? '📁 ' : '📄 ', s.name)),
+        el('div', { class: 'share' }, el('code', {}, url), el('button', { class: 'link', onclick: (e) => copy(url, e.target) }, 'copy')),
+        el('div', { class: 'muted small' }, bits.join(' · '))),
+      el('td', { class: 'nowrap' }, s.max_downloads ? `${s.download_count} of ${s.max_downloads}` : String(s.download_count)),
+      el('td', {}, fmtTime(s.expires_at)),
+      el('td', {}, el('span', { class: `badge ${cls}` }, label)),
+      menu(
+        el('a', { class: 'button small secondary', href: where }, 'Open folder'),
+        el('button', { class: 'danger small', onclick: async () => {
+          if (!confirm(`Revoke the link to "${s.name}"? It stops working immediately.`)) return;
+          await api('DELETE', `/api/shares/${s.id}`).catch(report); loadShares();
+        } }, 'Revoke'))));
+  }
+  $('#shares-empty').hidden = shown.length > 0; $('#shares').hidden = shown.length === 0;
+  $('#shares-cleanup').hidden = !list.some((s) => s.status === 'expired' || s.status === 'used_up');
+}
+$('#shares-filter').addEventListener('change', loadShares);
+$('#shares-cleanup').addEventListener('click', async () => {
+  if (!confirm('Delete all expired and used-up links? Links to items in the trash are kept.')) return;
+  await api('POST', '/api/shares/cleanup').catch(report); loadShares();
+});
 
 // ---------- requests view ----------
 async function loadRequests() {

@@ -120,6 +120,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/files/{id}", a.auth(a.handleTrashFile))
 	mux.HandleFunc("POST /api/files/{id}/shares", a.auth(a.handleCreateShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", a.auth(a.handleDeleteShare))
+	mux.HandleFunc("GET /api/shares", a.auth(a.handleListShares))
+	mux.HandleFunc("POST /api/shares/cleanup", a.auth(a.handleCleanupShares))
 
 	mux.HandleFunc("POST /api/uploads", a.auth(a.handleOwnerCreateUpload))
 	mux.HandleFunc("HEAD /api/uploads/{id}", a.auth(a.handleOwnerUploadStatus))

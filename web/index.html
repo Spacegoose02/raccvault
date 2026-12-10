@@ -14,6 +14,7 @@
   <a class="brand" href="/"><img src="/static/logo.png" alt="" width="36" height="36"><span>Racc<b>Vault</b></span></a>
   <nav id="nav" hidden>
     <button class="tab" data-view="files">Files</button>
+    <button class="tab" data-view="shares">My shares</button>
     <button class="tab" data-view="requests">Requests</button>
     <button class="tab" data-view="trash">Trash</button>
     <button class="tab" data-view="admin" id="admin-tab" hidden>Admin</button>
@@ -61,6 +62,28 @@
       <p id="empty" class="muted center" hidden>This folder is empty.</p>
       <table id="files">
         <thead><tr><th>Name</th><th>Size</th><th>Added</th><th>Expires</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="shares-view" class="view" hidden>
+    <div class="card">
+      <div class="toolbar">
+        <h2>My shares</h2>
+        <div class="toolbar-actions">
+          <select id="shares-filter" class="compact">
+            <option value="active">Working links</option>
+            <option value="all">All links</option>
+            <option value="inactive">Expired, used up or in trash</option>
+          </select>
+          <button id="shares-cleanup" class="secondary">Remove dead links</button>
+        </div>
+      </div>
+      <p class="muted">Every share link you've made. Revoking a link stops it working at once.</p>
+      <p id="shares-empty" class="muted center" hidden>No share links here. Use Share on a file or folder to make one.</p>
+      <table id="shares">
+        <thead><tr><th>Shared</th><th>Downloads</th><th>Expires</th><th>Status</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
