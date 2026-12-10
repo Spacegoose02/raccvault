@@ -5,7 +5,7 @@ RUN go mod download
 COPY . .
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/raccvault . \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/raccvault-sync ./cmd/raccvault-sync
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/raccvault-sync ./cmd/raccvault-sync
 RUN mkdir -p /out/data
 
 # Slim image: no video/PDF thumbnails. Build with `docker build --target slim .`

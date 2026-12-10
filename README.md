@@ -144,14 +144,14 @@ Stop RaccVault, then run the restore from the same image with the same volumes:
 
 ```sh
 # check a backup without changing anything
-docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.0.0 verify-backup -from /backups
+docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.1.0 verify-backup -from /backups
 # restore the newest backup into /data (the current database is kept as raccvault.db.before-restore)
 docker run --rm -v /mnt/user/appdata/raccvault:/data -v /mnt/user/backups/raccvault:/backups:ro \
-  raccvault:1.0.0 restore -from /backups -force
+  raccvault:1.1.0 restore -from /backups -force
 # or restore a downloaded .tar, or pick an older snapshot with -snapshot <name>
 # or restore straight from S3 (S3_REGION, S3_PREFIX and S3_PATH_STYLE=1 if you use them)
 docker run --rm -v /mnt/user/appdata/raccvault:/data -e S3_ENDPOINT=https://s3.us-west-004.backblazeb2.com \
-  -e S3_BUCKET=my-backups -e S3_ACCESS_KEY=... -e S3_SECRET_KEY=... raccvault:1.0.0 restore -s3 -force
+  -e S3_BUCKET=my-backups -e S3_ACCESS_KEY=... -e S3_SECRET_KEY=... raccvault:1.1.0 restore -s3 -force
 ```
 
 Restoring verifies every file before it writes anything, and stops if the backup itself is damaged.

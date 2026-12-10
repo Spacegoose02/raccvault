@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.0 (2026-12-10)
 
 ### New
 - **Library (Unraid shares)**: admins pick folders that already exist on the server (mounted read-only at `/library`, e.g. `/mnt/user`) and choose who sees each one. People browse, preview, download, zip and share them from a new Library tab without copying anything into RaccVault.
@@ -28,6 +28,12 @@
 ### Under the hood
 - A test suite (`go test ./...`, 113 tests that drive the real HTTP API, the sync engine, WebDAV and S3, plus a Node test for the browser encryption) and a CI workflow.
 - Database schema v9 (alert preferences, API tokens, library shares, two-factor, encryption keys, sharing with people). Upgrades run automatically on first start; take a backup first.
+
+### Upgrading from v1.0.0
+- Back up `/data` first. The database moves to schema v9 on first start and older builds can't open it afterwards.
+- The default Docker image is now Alpine-based (adds ffmpeg, pdftoppm and a shell). Use `docker build --target slim` for the old minimal image without video/PDF thumbnails.
+- `docker-compose.yml` and the Unraid template now use the `raccvault:1.1.0` tag. Both now mount `/mnt/user` read-only at `/library` for the Library; change or drop that line if you don't want it.
+- The Docker image also ships `raccvault-sync`; standalone builds for Windows, Linux and macOS are attached to the release.
 
 ## v1.0.0 (2026-12-08)
 

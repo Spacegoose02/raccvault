@@ -3,8 +3,8 @@ services:
     build:
       context: .
       args:
-        VERSION: 1.0.0
-    image: raccvault:1.0.0
+        VERSION: 1.1.0
+    image: raccvault:1.1.0
     container_name: raccvault
     restart: unless-stopped
     user: "99:100"            # Unraid nobody:users; change if your share uses other ownership
