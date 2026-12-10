@@ -182,3 +182,6 @@ ul.problems:empty { display:none; }
 .paste-text { margin:0; padding:12px 14px; max-height:60vh; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.5; text-align:left; }
 #paste-dialog textarea { width:100%; min-height:220px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; }
 dialog.wide-dialog { width:min(720px, 94vw); }
+/* encryption */
+.enc-note { background:rgba(108,192,112,.1); border:1px solid rgba(108,192,112,.35); border-radius:8px; padding:10px 12px; font-size:14px; margin:10px 0; }
+.enc-name { word-break:break-word; }

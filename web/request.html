@@ -26,7 +26,8 @@
     {{if .Request.MaxFiles}}Up to {{.Request.MaxFiles}} file{{if ne (deref .Request.MaxFiles) 1}}s{{end}}.{{end}}
     {{if .MaxBytes}}Max {{humanSize .MaxBytes}} per file.{{end}}
   </p>
-  <div id="request-app" data-token="{{.Request.Token}}" data-max="{{.MaxBytes}}" class="left">
+  {{if .PublicKey}}<div class="enc-note left" id="enc-note"><strong>🔒 End-to-end encrypted.</strong> Your files are encrypted in this browser before they're sent, file names included. Only {{.OwnerName}} can open them; the server stores scrambled data.</div>{{end}}
+  <div id="request-app" data-token="{{.Request.Token}}" data-max="{{.MaxBytes}}"{{if .PublicKey}} data-key="{{.PublicKey}}"{{end}} class="left">
     <label>Your name (optional) <input id="uploader" maxlength="100" autocomplete="name"></label>
     <div id="dropzone">
       <p><strong>Drop files here</strong> or <label class="link">browse<input id="file-input" type="file" multiple hidden></label></p>
@@ -38,6 +39,7 @@
 </section>
 </main>
 <script src="/static/uploader.js"></script>
+<script src="/static/rvcrypto.js"></script>
 <script src="/static/request.js"></script>
 </body>
 </html>

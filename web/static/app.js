@@ -165,6 +165,7 @@ function loadAccount() {
   $('#token-new').hidden = true;
   loadTokens();
   load2FA();
+  RVEnc.loadCard();
   if (window.RVAccountExtra) window.RVAccountExtra.forEach((fn) => fn());
 }
 $('#account-form').addEventListener('submit', async (e) => {
@@ -279,6 +280,7 @@ async function loadFiles() {
   const tbody = $('#files tbody'); tbody.replaceChildren();
   for (const d of data.folders) tbody.append(folderRow(d, searching));
   for (const f of data.files) tbody.append(fileRow(f, searching));
+  if (window.RVEnc) RVEnc.revealNames(data.files);
   const empty = !data.folders.length && !data.files.length;
   $('#empty').textContent = searching ? `Nothing named like “${searchText}”. Search looks at file and folder names in all your folders (not the trash).` : 'This folder is empty.';
   $('#empty').hidden = !empty; $('#files').hidden = empty;
@@ -340,7 +342,8 @@ function folderRow(d, searching) {
 
 function fileRow(f, searching) {
   const blocked = f.scan_status === 'infected';
-  const name = f.preview && !blocked
+  const enc = window.RVEnc && RVEnc.isEnc(f);
+  const name = enc ? RVEnc.nameCell(f) : f.preview && !blocked
     ? el('button', { class: 'link file-link', onclick: () => openPreview(f) }, f.name)
     : el('span', {}, f.name);
   const thumb = f.thumb === 1 && !blocked
@@ -359,11 +362,12 @@ function fileRow(f, searching) {
     el('td', {}, fmtTime(f.created_at)),
     el('td', {}, fmtTime(f.expires_at)),
     menu(
-      el('button', { class: 'small', onclick: () => openShare('files', f.id, f.name) }, 'Share'),
-      el('a', { class: 'button small secondary', href: `/api/files/${f.id}/download` }, 'Download'),
+      enc ? el('button', { class: 'small', onclick: (e) => RVEnc.decryptFile(f, e.target) }, 'Decrypt') : null,
+      enc ? null : el('button', { class: 'small', onclick: () => openShare('files', f.id, f.name) }, 'Share'),
+      el('a', { class: 'button small secondary', href: `/api/files/${f.id}/download`, title: enc ? 'The encrypted file as stored' : null }, enc ? 'Encrypted copy' : 'Download'),
       el('button', { class: 'small secondary', onclick: () => renameItem('files', f) }, 'Rename'),
       el('button', { class: 'small secondary', onclick: () => openMove('files', f) }, 'Move'),
-      el('button', { class: 'small secondary', onclick: () => openVersions(f) }, 'Versions'),
+      enc ? null : el('button', { class: 'small secondary', onclick: () => openVersions(f) }, 'Versions'),
       el('button', { class: 'danger small', onclick: () => trashItem('files', f) }, 'Delete')));
 }
 
@@ -678,7 +682,7 @@ async function loadRequests() {
     const url = `${baseURL()}/r/${r.token}`;
     const closed = (r.expires_at && r.expires_at <= nowSec()) || (r.max_files && r.file_count >= r.max_files);
     tbody.append(el('tr', { class: closed ? 'inactive' : '' },
-      el('td', { class: 'name' }, el('div', {}, r.title),
+      el('td', { class: 'name' }, el('div', {}, r.title, r.encrypted ? el('span', { class: 'badge ok', title: 'Files are encrypted in the uploader\'s browser' }, '🔒 encrypted') : null),
         el('div', { class: 'share' }, el('code', {}, url), el('button', { class: 'link', onclick: (e) => copy(url, e.target) }, 'copy'))),
       el('td', {}, r.folder_id ? el('a', { href: `#files/${r.folder_id}` }, `📁 ${names[r.folder_id] || 'folder'}`) : el('a', { href: '#files' }, 'Files')),
       el('td', {}, r.max_files ? `${r.file_count}/${r.max_files}` : String(r.file_count)),
@@ -694,6 +698,7 @@ async function loadRequests() {
 $('#new-request').addEventListener('click', async () => {
   $('#request-form').reset();
   await folderOptions($('#request-folder')).catch(report);
+  await RVEnc.requestOptions();
   $('#request-dialog').showModal();
 });
 $('#request-form').addEventListener('submit', async (e) => {
@@ -703,6 +708,7 @@ $('#request-form').addEventListener('submit', async (e) => {
     const r = await api('POST', '/api/requests', {
       title: fd.get('title'), message: fd.get('message'), folder_id: fd.get('folder_id'),
       expires_in_hours: Number(fd.get('expires_in_hours')), max_files: Number(fd.get('max_files') || 0),
+      encrypted: fd.get('encrypted') === 'on',
     });
     $('#request-dialog').close();
     navigator.clipboard?.writeText(`${baseURL()}/r/${r.token}`).catch(() => {});

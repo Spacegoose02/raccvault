@@ -116,6 +116,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
 	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
 	mux.HandleFunc("POST /api/pastes", a.auth(a.handleCreatePaste))
+	mux.HandleFunc("GET /api/me/encryption", a.auth(a.handleGetEncKey))
+	mux.HandleFunc("PUT /api/me/encryption", a.auth(a.handlePutEncKey))
 	mux.HandleFunc("GET /api/tokens", a.auth(a.handleListTokens))
 	mux.HandleFunc("POST /api/tokens", a.auth(a.handleCreateToken))
 	mux.HandleFunc("DELETE /api/tokens/{id}", a.auth(a.handleDeleteToken))

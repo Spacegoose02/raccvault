@@ -51,15 +51,18 @@ window.RVUpload = (function () {
   async function upload(base, file, extra = {}, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const cancel = opts.cancelRef || {};
-    const key = keyFor(base, file, extra);
-    let id = localStorage.getItem(key);
+    // Encrypted files can't resume after a reload (their key lives only in
+    // this page), so they aren't remembered.
+    const key = file.sliceAsync ? null : keyFor(base, file, extra);
+    const store = key ? localStorage : { getItem: () => null, setItem() {}, removeItem() {} };
+    let id = store.getItem(key);
     let offset = null;
     let chunk = 16 * 1024 * 1024;
     if (id) offset = await status(base, id).catch(() => null);
     if (offset === null) {
       const up = await create(base, file, extra);
       id = up.id; offset = 0; chunk = up.chunk_bytes || chunk;
-      localStorage.setItem(key, id);
+      store.setItem(key, id);
     }
     cancel.id = id;
     onProgress(offset);
@@ -67,10 +70,10 @@ window.RVUpload = (function () {
     for (;;) {
       if (cancel.cancelled) throw new Error('cancelled');
       const end = Math.min(offset + chunk, file.size);
-      const xhr = await sendChunk(base, id, offset, file.slice(offset, end), onProgress, cancel);
+      const xhr = await sendChunk(base, id, offset, file.sliceAsync ? await file.sliceAsync(offset, end) : file.slice(offset, end), onProgress, cancel);
       if (xhr === 'abort') throw new Error('cancelled');
       if (xhr && xhr.status === 201) {
-        localStorage.removeItem(key);
+        store.removeItem(key);
         onProgress(file.size);
         return JSON.parse(xhr.responseText);
       }
@@ -82,7 +85,7 @@ window.RVUpload = (function () {
       if (xhr && xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408 && xhr.status !== 429 && xhr.status !== 400) {
         let msg = xhr.statusText;
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (_) {}
-        if (xhr.status === 404 || xhr.status === 410) localStorage.removeItem(key);
+        if (xhr.status === 404 || xhr.status === 410) store.removeItem(key);
         throw new Error(msg);
       }
       // Network error, interruption or server hiccup: back off and resync.
@@ -91,7 +94,7 @@ window.RVUpload = (function () {
       opts.onRetry && opts.onRetry(failures);
       await sleep(Math.min(30000, 1000 * 2 ** Math.min(failures, 5)));
       const o = await status(base, id).catch(() => undefined);
-      if (o === null) { localStorage.removeItem(key); throw new Error('upload expired on the server, try again'); }
+      if (o === null) { store.removeItem(key); throw new Error('upload expired on the server, try again'); }
       if (o !== undefined) offset = o;
     }
   }

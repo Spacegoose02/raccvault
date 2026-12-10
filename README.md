@@ -20,6 +20,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Share links** for files *or whole folders*: expiry (1h / 1d / 7d / 30d / never), optional password, optional download limit (1 = burn after reading). Folder links list every file and offer a one-click **.zip** built on the fly
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages
 - **File request links**: send someone a link and they can upload into one of your folders without an account (optional file limit and expiry)
+- **End-to-end encrypted request links** (optional): files are encrypted in the uploader's browser, file names included, and only your browser can decrypt them with your passphrase. The server, its backups and its admin only ever see scrambled data
 - **Trash**: deletes go to the trash first; restore or delete forever. Auto-emptied after 30 days (configurable)
 - **SSO set up inside the app**: add Tinyauth, Google, Authentik, Pocket ID or any OpenID Connect provider under Admin, Settings and get a "Sign in with ..." button. Header SSO (forward auth) is there too, plus local username/password
 - **Users and quotas**: add, disable or delete users, make them admins, and give each one a storage quota (or a site-wide default)
@@ -97,6 +98,20 @@ Run a ClamAV container next to RaccVault, for example:
 ```
 
 Then in **Admin, Settings, Malware scanning** turn it on, set the address to `clamav:3310` (or `<unraid ip>:3310`), and click **Test** to send the harmless EICAR test file. New uploads are scanned in the background; infected files are blocked from download or deleted, depending on the setting.
+
+## Encrypted request links
+
+On your Account page, **Set up encryption** with a passphrase. Your browser makes a key pair, locks the private half with the passphrase, and stores only that locked copy and the public key on the server. Then tick **Encrypt in the uploader's browser** when you make a request link.
+
+People who use the link see a note that their files are end-to-end encrypted. Their browser encrypts each file (and its name) for your key before sending it (ECDH P-256, HKDF-SHA256, AES-256-GCM in 1 MiB chunks, with every chunk authenticated). The files show up with a 🔒 and a **Decrypt** button; the first time, you type your passphrase, after which real names appear and files download already decrypted. The passphrase stays in that browser tab only.
+
+Things to know:
+
+- **Nobody can recover a lost passphrase.** Not you, not an admin. Keep it in a password manager.
+- Decrypting happens in the browser, so very large files (several GB) need a lot of memory.
+- The page must be served over https (or localhost) for browsers to allow the encryption.
+- ClamAV can't scan encrypted files, and they have no previews or thumbnails.
+- Encrypted uploads can't resume after the uploader reloads the page (the key only lives in that page); dropped connections still resume.
 
 ## Backups
 

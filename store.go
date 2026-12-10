@@ -874,6 +874,7 @@ type Request struct {
 	MaxFiles  *int64  `json:"max_files"`
 	FileCount int64   `json:"file_count"`
 	CreatedAt int64   `json:"created_at"`
+	Encrypted bool    `json:"encrypted"`
 }
 
 func (r *Request) Open() bool {
@@ -883,13 +884,13 @@ func (r *Request) Open() bool {
 	return r.MaxFiles == nil || r.FileCount < *r.MaxFiles
 }
 
-const requestCols = `r.id, r.token, r.owner_id, r.folder_id, r.title, r.message, r.expires_at, r.max_files, r.file_count, r.created_at`
+const requestCols = `r.id, r.token, r.owner_id, r.folder_id, r.title, r.message, r.expires_at, r.max_files, r.file_count, r.created_at, r.encrypted`
 
 func scanRequest(sc interface{ Scan(...any) error }) (*Request, error) {
 	var r Request
 	var folder sql.NullString
 	var exp, max sql.NullInt64
-	if err := sc.Scan(&r.ID, &r.Token, &r.OwnerID, &folder, &r.Title, &r.Message, &exp, &max, &r.FileCount, &r.CreatedAt); err != nil {
+	if err := sc.Scan(&r.ID, &r.Token, &r.OwnerID, &folder, &r.Title, &r.Message, &exp, &max, &r.FileCount, &r.CreatedAt, &r.Encrypted); err != nil {
 		return nil, err
 	}
 	if folder.Valid {
@@ -900,8 +901,8 @@ func scanRequest(sc interface{ Scan(...any) error }) (*Request, error) {
 }
 
 func (s *Store) insertRequest(r *Request) error {
-	_, err := s.db.Exec(`INSERT INTO requests(id,token,owner_id,folder_id,title,message,expires_at,max_files,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.Token, r.OwnerID, r.FolderID, r.Title, r.Message, nullInt(r.ExpiresAt), nullInt(r.MaxFiles), r.CreatedAt)
+	_, err := s.db.Exec(`INSERT INTO requests(id,token,owner_id,folder_id,title,message,expires_at,max_files,created_at,encrypted) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.Token, r.OwnerID, r.FolderID, r.Title, r.Message, nullInt(r.ExpiresAt), nullInt(r.MaxFiles), r.CreatedAt, r.Encrypted)
 	return err
 }
 

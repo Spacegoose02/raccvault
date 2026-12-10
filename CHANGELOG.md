@@ -8,6 +8,7 @@
 - **Backups**: under Admin, Backup. Scheduled incremental backups to a folder such as `/backups` (keeps the newest N), a one-click Download backup (.tar), and an integrity check that re-reads every stored file against its SHA-256 and checks the database. Admins get an alert if anything is damaged. `raccvault verify-backup` and `raccvault restore` bring a backup back.
 - **Two-factor sign-in** with any authenticator app, plus 10 single-use recovery codes. Admins can reset it for someone who lost their phone.
 - **API tokens** (Account page): full or read-only, optional expiry. Send as `Authorization: Bearer rv_…`; no browser session needed.
+- **End-to-end encrypted request links**: set up a key under Account (protected by a passphrase only you know), then tick "Encrypt in the uploader's browser" on a request link. Uploaders' browsers encrypt files and names before sending; you decrypt in your browser. The server only stores ciphertext and refuses plain uploads to such links.
 - **Paste text to get a link**: a Paste text button (or Ctrl+V with text on the Files page) saves the text into a Pastes folder and copies a share link. The share page shows the text with a Copy button. Burn-after-reading links need a click on "Show text", so chat apps that preview links don't use them up. Also available as `POST /api/pastes` for scripts.
 - **Search**: a search box on the Files page finds files and folders by name across all your folders, and shows where each one lives.
 - **Sorting**: click Name, Size or Added to sort; the choice is remembered. Works on search results too.
@@ -20,7 +21,7 @@
 
 ### Under the hood
 - A test suite (`go test ./...`, 99 tests that drive the real HTTP API and the sync engine) and a CI workflow.
-- Database schema v7 (alert preferences, API tokens, library shares, two-factor). Upgrades run automatically on first start; take a backup first.
+- Database schema v8 (alert preferences, API tokens, library shares, two-factor, encryption keys). Upgrades run automatically on first start; take a backup first.
 
 ## v1.0.0 (2026-12-08)
 

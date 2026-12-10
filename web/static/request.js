@@ -6,6 +6,14 @@
   const max = Number(root.dataset.max || 0);
   const dz = document.getElementById('dropzone');
   const list = document.getElementById('uploads');
+  const pubKey = root.dataset.key ? JSON.parse(root.dataset.key) : null;
+  if (pubKey && !RVCrypto.supported()) {
+    document.getElementById('enc-note').innerHTML = '';
+    document.getElementById('enc-note').append(Object.assign(document.createElement('p'), { className: 'error',
+      textContent: 'This link encrypts files in your browser, which needs a secure (https) connection and a current browser.' }));
+    root.hidden = true;
+    return;
+  }
 
   function humanSize(n) {
     const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
@@ -20,11 +28,17 @@
     row.append(label, bar); list.append(row);
     if (max && file.size > max) { label.textContent = `${file.name}: larger than the ${humanSize(max)} limit`; label.className = 'error'; bar.remove(); return; }
     try {
-      await RVUpload.upload(base, file, { uploader: document.getElementById('uploader').value }, {
-        onProgress: (n) => { bar.value = file.size ? (n / file.size) * 100 : 100; },
+      let body = file;
+      if (pubKey) {
+        label.textContent = `${file.name} (${humanSize(file.size)}) · encrypting`;
+        body = await RVCrypto.encryptFile(file, pubKey);
+        label.textContent = `🔒 ${file.name} (${humanSize(file.size)})`;
+      }
+      await RVUpload.upload(base, body, { uploader: document.getElementById('uploader').value }, {
+        onProgress: (n) => { bar.value = body.size ? (n / body.size) * 100 : 100; },
         onRetry: () => { label.textContent = `${file.name}: connection lost, retrying…`; },
       });
-      label.textContent = `✓ ${file.name} uploaded`; label.className = 'ok'; bar.remove();
+      label.textContent = `✓ ${file.name} uploaded${pubKey ? ' (encrypted)' : ''}`; label.className = 'ok'; bar.remove();
     } catch (err) {
       label.textContent = `${file.name}: ${err.message}`; label.className = 'error'; bar.remove();
     }

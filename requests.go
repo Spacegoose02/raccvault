@@ -24,6 +24,7 @@ func (a *App) handleCreateRequest(w http.ResponseWriter, r *http.Request, u *Use
 		FolderID       string  `json:"folder_id"`
 		ExpiresInHours float64 `json:"expires_in_hours"`
 		MaxFiles       int64   `json:"max_files"`
+		Encrypted      bool    `json:"encrypted"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		httpError(w, http.StatusBadRequest, "bad request")
@@ -43,8 +44,17 @@ func (a *App) handleCreateRequest(w http.ResponseWriter, r *http.Request, u *Use
 		httpError(w, http.StatusBadRequest, "invalid expiry")
 		return
 	}
+	if body.Encrypted {
+		if k, err := a.store.getEncKey(u.ID); err != nil {
+			serverError(w, err)
+			return
+		} else if k == nil {
+			httpError(w, http.StatusBadRequest, "set up your encryption key under Account first")
+			return
+		}
+	}
 	req := &Request{ID: randomToken(9), Token: randomToken(16), OwnerID: u.ID, FolderID: folder,
-		Title: body.Title, Message: strings.TrimSpace(body.Message), ExpiresAt: exp, CreatedAt: now()}
+		Title: body.Title, Message: strings.TrimSpace(body.Message), ExpiresAt: exp, CreatedAt: now(), Encrypted: body.Encrypted}
 	if body.MaxFiles > 0 {
 		req.MaxFiles = &body.MaxFiles
 	}
@@ -52,7 +62,11 @@ func (a *App) handleCreateRequest(w http.ResponseWriter, r *http.Request, u *Use
 		serverError(w, err)
 		return
 	}
-	a.audit(r, u, "request.create", req.Title, "")
+	detail := ""
+	if req.Encrypted {
+		detail = "encrypted"
+	}
+	a.audit(r, u, "request.create", req.Title, detail)
 	writeJSON(w, http.StatusCreated, req)
 }
 
@@ -79,6 +93,8 @@ type requestPage struct {
 	Request     *Request
 	Unavailable string
 	MaxBytes    int64
+	PublicKey   string // encrypted links: the owner's public key (JWK)
+	OwnerName   string
 }
 
 // openRequest loads a request link and checks it still accepts uploads.
@@ -111,9 +127,31 @@ func (a *App) openRequest(w http.ResponseWriter, r *http.Request, page bool) *Re
 }
 
 func (a *App) handleRequestPage(w http.ResponseWriter, r *http.Request) {
-	if req := a.openRequest(w, r, true); req != nil {
-		a.render(w, "request.html", requestPage{Request: req, MaxBytes: a.settings().maxUploadBytes()})
+	req := a.openRequest(w, r, true)
+	if req == nil {
+		return
 	}
+	p := requestPage{Request: req, MaxBytes: a.settings().maxUploadBytes()}
+	if req.Encrypted {
+		k, err := a.store.getEncKey(req.OwnerID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if k == nil {
+			w.WriteHeader(http.StatusGone)
+			a.render(w, "request.html", requestPage{Unavailable: "This upload link needs its owner to set up encryption again."})
+			return
+		}
+		p.PublicKey = string(k.Public)
+		if o, _ := a.store.getUser(req.OwnerID); o != nil {
+			p.OwnerName = o.DisplayName
+			if p.OwnerName == "" {
+				p.OwnerName = o.Username
+			}
+		}
+	}
+	a.render(w, "request.html", p)
 }
 
 func (a *App) handleRequestCreateUpload(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +166,10 @@ func (a *App) handleRequestCreateUpload(w http.ResponseWriter, r *http.Request) 
 	var body newUploadReq
 	if err := decodeJSON(r, &body); err != nil {
 		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if req.Encrypted && !isEncryptedName(body.Name) {
+		httpError(w, http.StatusBadRequest, "this link only accepts files encrypted in the browser")
 		return
 	}
 	a.startUpload(w, body, req.OwnerID, req.FolderID, &req.ID, nil)
@@ -166,6 +208,12 @@ func (a *App) handleRequestUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.receiveChunk(w, r, up, func(up *Upload, sum string) (*File, error) {
+		if req.Encrypted {
+			if err := a.checkEncrypted(up); err != nil {
+				a.cancelUploadLocked(up.ID)
+				return nil, err
+			}
+		}
 		ok, err := a.store.claimRequestSlot(req.ID)
 		if err != nil {
 			return nil, err

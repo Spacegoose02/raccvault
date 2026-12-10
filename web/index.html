@@ -188,6 +188,17 @@
         <button class="danger" id="tfa-disable">Turn off</button>
       </div>
     </div>
+    <div class="card narrowish" id="enc-card">
+      <h2>Encrypted uploads</h2>
+      <p class="muted small">Request links can encrypt files in the uploader's browser before they're sent, names included. The server only ever holds scrambled data; your browser decrypts them with a passphrase only you know.</p>
+      <p class="error small" id="enc-unsupported" hidden>This needs a secure (https) connection.</p>
+      <div id="enc-off"><button id="enc-setup">Set up encryption</button></div>
+      <div id="enc-on" hidden>
+        <p class="small"><span class="badge ok">ready</span> Key created <span id="enc-created"></span>. Tick "Encrypt in the uploader's browser" when you make a request link.</p>
+        <button class="secondary" id="enc-replace">Replace key</button>
+        <button class="secondary" id="enc-lock" hidden>Lock now</button>
+      </div>
+    </div>
     <div class="card narrowish">
       <div class="toolbar"><h2>API tokens</h2><button id="new-token" class="secondary">New token</button></div>
       <p class="muted small">Tokens let scripts and the RaccVault sync app use your account without your password. Send one as <code>Authorization: Bearer rv_…</code>.</p>
@@ -526,6 +537,36 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
   </div>
 </dialog>
 
+<dialog id="enc-setup-dialog">
+  <form id="enc-setup-form" method="dialog">
+    <h2 id="enc-setup-title">Set up encryption</h2>
+    <p class="small">Choose a passphrase. You'll type it to open encrypted files.</p>
+    <p class="small error"><strong>Nobody can recover it</strong>, not even an admin. If you forget it, files sent to you encrypted can't be opened. Keep it in a password manager.</p>
+    <p class="small error" id="enc-replace-warning" hidden>A new key can't open files encrypted for your current one. Decrypt and save anything you need first.</p>
+    <label>Passphrase <input name="pass" type="password" autocomplete="new-password" required minlength="10"></label>
+    <label>Again <input name="pass2" type="password" autocomplete="new-password" required></label>
+    <label id="enc-password-row" hidden>Your account password <input name="password" type="password" autocomplete="current-password"></label>
+    <p class="error small" id="enc-setup-error"></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Create key</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="enc-unlock-dialog">
+  <form id="enc-unlock-form" method="dialog">
+    <h2>Unlock encrypted files</h2>
+    <p class="muted small">Enter your encryption passphrase. It stays in this tab until you close it or sign out.</p>
+    <label>Passphrase <input name="pass" type="password" autocomplete="current-password" required></label>
+    <p class="error small" id="enc-unlock-error"></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Unlock</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="move-dialog">
   <form id="move-form" method="dialog">
     <h2>Move</h2>
@@ -553,6 +594,8 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
       </select>
     </label>
     <label>Max files (optional) <input name="max_files" type="number" min="0" placeholder="unlimited"></label>
+    <label class="check"><input type="checkbox" name="encrypted" id="request-encrypted"> 🔒 Encrypt in the uploader's browser (only you can open the files)</label>
+    <p class="muted small" id="request-enc-hint" hidden>To use this, set up encryption on your Account page first.</p>
     <div class="actions">
       <button type="button" class="secondary" data-close>Cancel</button>
       <button type="submit">Create link</button>
@@ -575,5 +618,7 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
 <script src="/static/app.js"></script>
 <script src="/static/admin.js"></script>
 <script src="/static/library.js"></script>
+<script src="/static/rvcrypto.js"></script>
+<script src="/static/encryption.js"></script>
 </body>
 </html>
