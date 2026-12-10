@@ -119,6 +119,35 @@
       </table>
     </div>
   </section>
+  <section id="account-view" class="view" hidden>
+    <div class="card narrowish">
+<form id="account-form">
+    <h2>Profile and email alerts</h2>
+    <p class="muted small" id="account-who"></p>
+    <label>Display name <input name="display_name" maxlength="100" autocomplete="name"></label>
+    <label>Email address <input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+    <h3>Email me when</h3>
+    <p class="muted small" id="account-mail-off" hidden>Email isn't set up on this server yet. An admin can turn it on under Admin, Settings. Your choices are saved for when it is.</p>
+    <label class="check"><input type="checkbox" name="n_uploads"> someone uploads files through one of my request links</label>
+    <label class="check"><input type="checkbox" name="n_downloads"> someone downloads from one of my share links</label>
+    <label class="check"><input type="checkbox" name="n_storage"> I've used 90% of my storage</label>
+    <label class="check"><input type="checkbox" name="n_security"> <span>the malware scanner blocks one of my files<span id="n-security-admin"> (as an admin: anyone's)</span></span></label>
+    <p class="muted small">Bursts are bundled: 30 photos in a minute arrive as one email.</p>
+    <p id="account-error" class="error"></p>
+    <div class="actions"><span id="account-status" class="small"></span><button type="submit">Save</button></div>
+  </form>
+    </div>
+    <div class="card narrowish">
+      <div class="toolbar"><h2>API tokens</h2><button id="new-token" class="secondary">New token</button></div>
+      <p class="muted small">Tokens let scripts and the RaccVault sync app use your account without your password. Send one as <code>Authorization: Bearer rv_…</code>.</p>
+      <div id="token-new" class="token-new" hidden>
+        <p class="small">Copy your new token now. It won't be shown again.</p>
+        <div class="share"><code id="token-value"></code> <button class="link" id="token-copy">copy</button></div>
+      </div>
+      <p id="tokens-empty" class="muted small">No tokens yet.</p>
+      <table id="tokens"><tbody></tbody></table>
+    </div>
+  </section>
   <section id="admin-view" class="view" hidden>
     <nav class="subtabs">
       <button class="subtab" data-sub="dashboard">Dashboard</button>
@@ -257,23 +286,20 @@
   </section>
 </main>
 
-<dialog id="account-dialog">
-  <form id="account-form" method="dialog">
-    <h2>Account</h2>
-    <p class="muted small" id="account-who"></p>
-    <label>Display name <input name="display_name" maxlength="100" autocomplete="name"></label>
-    <label>Email address <input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
-    <h3>Email me when</h3>
-    <p class="muted small" id="account-mail-off" hidden>Email isn't set up on this server yet. An admin can turn it on under Admin, Settings. Your choices are saved for when it is.</p>
-    <label class="check"><input type="checkbox" name="n_uploads"> someone uploads files through one of my request links</label>
-    <label class="check"><input type="checkbox" name="n_downloads"> someone downloads from one of my share links</label>
-    <label class="check"><input type="checkbox" name="n_storage"> I've used 90% of my storage</label>
-    <label class="check"><input type="checkbox" name="n_security"> <span>the malware scanner blocks one of my files<span id="n-security-admin"> (as an admin: anyone's)</span></span></label>
-    <p class="muted small">Bursts are bundled: 30 photos in a minute arrive as one email.</p>
-    <p id="account-error" class="error"></p>
+
+<dialog id="token-dialog">
+  <form id="token-form" method="dialog">
+    <h2>New API token</h2>
+    <label>Name <input name="name" required maxlength="100" placeholder="e.g. laptop sync, backup script"></label>
+    <label>Access
+      <select name="access"><option value="full">Full access to my files</option><option value="read">Read-only (list and download)</option></select>
+    </label>
+    <label>Expires after
+      <select name="days"><option value="0">never</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select>
+    </label>
     <div class="actions">
       <button type="button" class="secondary" data-close>Cancel</button>
-      <button type="submit">Save</button>
+      <button type="submit">Create token</button>
     </div>
   </form>
 </dialog>

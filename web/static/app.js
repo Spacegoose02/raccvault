@@ -88,7 +88,7 @@ async function init() {
 
 function route() {
   const [view, arg] = location.hash.slice(1).split('/');
-  let v = ['files', 'shares', 'requests', 'trash', 'admin'].includes(view) ? view : 'files';
+  let v = ['files', 'shares', 'requests', 'trash', 'admin', 'account'].includes(view) ? view : 'files';
   if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
@@ -98,6 +98,7 @@ function route() {
     currentFolder = folder; loadFiles();
   }
   if (v === 'shares') loadShares();
+  if (v === 'account') loadAccount();
   if (v === 'requests') loadRequests();
   if (v === 'trash') loadTrash();
   if (v === 'admin') window.RVAdmin.show(arg || 'dashboard');
@@ -128,7 +129,8 @@ $('#login-form').addEventListener('submit', async (e) => {
 });
 
 // ---------- account ----------
-$('#username').addEventListener('click', () => {
+$('#username').addEventListener('click', () => { location.hash = 'account'; });
+function loadAccount() {
   const u = config.user, f = $('#account-form');
   $('#account-who').textContent = `Signed in as ${u.username}` + (u.auth_source !== 'local' ? ' through single sign-on' : '');
   f.display_name.value = u.display_name || '';
@@ -137,21 +139,53 @@ $('#username').addEventListener('click', () => {
   f.n_storage.checked = u.notify.storage; f.n_security.checked = u.notify.security;
   $('#n-security-admin').hidden = !u.is_admin;
   $('#account-mail-off').hidden = !!config.email_enabled;
-  $('#account-error').textContent = '';
-  $('#account-dialog').showModal();
-});
+  $('#account-error').textContent = ''; $('#account-status').textContent = '';
+  $('#token-new').hidden = true;
+  loadTokens();
+  if (window.RVAccountExtra) window.RVAccountExtra.forEach((fn) => fn());
+}
 $('#account-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
+  $('#account-error').textContent = '';
   try {
     config.user = await api('PATCH', '/api/me', {
       display_name: f.display_name.value, email: f.email.value,
       notify: { uploads: f.n_uploads.checked, downloads: f.n_downloads.checked, storage: f.n_storage.checked, security: f.n_security.checked },
     });
     $('#username').textContent = config.user.display_name || config.user.username;
-    $('#account-dialog').close();
+    $('#account-status').textContent = 'Saved ✓'; $('#account-status').className = 'small ok';
   } catch (err) { $('#account-error').textContent = err.message; }
 });
+
+async function loadTokens() {
+  let list;
+  try { list = await api('GET', '/api/tokens'); } catch (err) { report(err); return; }
+  const tbody = $('#tokens tbody'); tbody.replaceChildren();
+  for (const t of list) {
+    const expired = t.expires_at && t.expires_at <= nowSec();
+    tbody.append(el('tr', { class: expired ? 'inactive' : '' },
+      el('td', {}, el('strong', {}, t.name), ' ', el('span', { class: 'badge' }, t.read_only ? 'read-only' : 'full access'),
+        el('div', { class: 'muted small' }, `made ${fmtTime(t.created_at)} · last used ${t.last_used_at ? fmtTime(t.last_used_at) : 'never'} · ${expired ? 'expired' : `expires ${fmtTime(t.expires_at)}`}`)),
+      menu(el('button', { class: 'danger small', onclick: async () => {
+        if (!confirm(`Revoke "${t.name}"? Anything using it stops working.`)) return;
+        await api('DELETE', `/api/tokens/${t.id}`).catch(report); loadTokens();
+      } }, 'Revoke'))));
+  }
+  $('#tokens-empty').hidden = list.length > 0; $('#tokens').hidden = !list.length;
+}
+$('#new-token').addEventListener('click', () => { $('#token-form').reset(); $('#token-dialog').showModal(); });
+$('#token-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const t = await api('POST', '/api/tokens', { name: f.name.value, read_only: f.access.value === 'read', expires_in_days: Number(f.days.value) });
+    $('#token-dialog').close();
+    $('#token-value').textContent = t.token; $('#token-new').hidden = false;
+    loadTokens();
+  } catch (err) { report(err); }
+});
+$('#token-copy').addEventListener('click', (e) => copy($('#token-value').textContent, e.target));
 
 $('#logout').addEventListener('click', async () => {
   await api('POST', '/api/logout').catch(() => {});

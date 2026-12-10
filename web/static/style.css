@@ -158,3 +158,8 @@ th.sorted[data-dir="desc"]::after { content:" ↓"; color:var(--orange); }
 #shares td.name { word-break:normal; max-width:420px; }
 #shares .share code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px; display:inline-block; vertical-align:bottom; }
 #shares td { vertical-align:middle; }
+.narrowish { max-width:640px; margin-left:auto; margin-right:auto; }
+#account-form .actions { display:flex; justify-content:flex-end; align-items:center; gap:12px; margin-top:12px; }
+.token-new { background:var(--bg); border:1px solid var(--orange); border-radius:8px; padding:10px 12px; margin:10px 0; }
+.token-new code { word-break:break-all; color:var(--text); }
+#tokens td { vertical-align:middle; }

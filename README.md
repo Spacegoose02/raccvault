@@ -95,6 +95,14 @@ Then in **Admin, Settings, Malware scanning** turn it on, set the address to `cl
 
 ## API for scripts
 
+Create an API token under Account (click your name) and send it as a bearer token; no cookie or extra header needed:
+
+```sh
+curl -H "Authorization: Bearer rv_..." -F file=@movie.mkv "https://files.example.com/api/files?folder=<id>"
+```
+
+Tokens can be read-only and can expire. Or sign in with a session cookie:
+
 ```sh
 # sign in once
 curl -c cookies.txt -H 'X-Requested-With: raccvault' -d '{"username":"admin","password":"..."}' https://files.example.com/api/login

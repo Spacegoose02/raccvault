@@ -104,6 +104,9 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
 	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
+	mux.HandleFunc("GET /api/tokens", a.auth(a.handleListTokens))
+	mux.HandleFunc("POST /api/tokens", a.auth(a.handleCreateToken))
+	mux.HandleFunc("DELETE /api/tokens/{id}", a.auth(a.handleDeleteToken))
 
 	mux.HandleFunc("GET /api/browse", a.auth(a.handleBrowse))
 	mux.HandleFunc("GET /api/search", a.auth(a.handleSearch))
@@ -329,6 +332,29 @@ func (a *App) auditAs(r *http.Request, userID int64, username, action, target, d
 
 func (a *App) auth(next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Scripts and the sync app use API tokens. Browsers never attach an
+		// Authorization header on their own, so no CSRF check is needed.
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			u, readOnly, err := a.store.tokenUser(strings.TrimSpace(h[7:]))
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+			if u == nil {
+				httpError(w, http.StatusUnauthorized, "invalid or expired API token")
+				return
+			}
+			if readOnly && r.Method != http.MethodGet && r.Method != http.MethodHead {
+				httpError(w, http.StatusForbidden, "this API token is read-only")
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/tokens") {
+				httpError(w, http.StatusForbidden, "API tokens can't manage API tokens; sign in to the web app")
+				return
+			}
+			next(w, r, u)
+			return
+		}
 		// CSRF defence: state-changing API calls must carry a custom header,
 		// which browsers will not send cross-origin without a CORS preflight.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Requested-With") != "raccvault" {

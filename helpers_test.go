@@ -73,8 +73,9 @@ func newTestEnv(t *testing.T) *testEnv {
 
 // client is a browser-like HTTP client with its own cookie jar.
 type client struct {
-	env *testEnv
-	hc  *http.Client
+	env    *testEnv
+	hc     *http.Client
+	bearer string // API token instead of a session cookie
 }
 
 func (e *testEnv) anon() *client {
@@ -122,7 +123,11 @@ func (c *client) request(method, path string, body io.Reader, hdr map[string]str
 	if err != nil {
 		c.env.t.Fatal(err)
 	}
-	req.Header.Set("X-Requested-With", "raccvault")
+	if c.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+c.bearer)
+	} else {
+		req.Header.Set("X-Requested-With", "raccvault")
+	}
 	for k, v := range hdr {
 		if v == "" {
 			req.Header.Del(k)
