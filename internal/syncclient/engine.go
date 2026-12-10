@@ -59,7 +59,7 @@ type Engine struct {
 // Result summarises one sync run.
 type Result struct {
 	Uploaded, Downloaded, DeletedLocal, DeletedRemote, Conflicts, Linked int
-	Errors                                                              []string
+	Errors                                                               []string
 }
 
 func (r Result) String() string {

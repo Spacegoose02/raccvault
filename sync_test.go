@@ -78,7 +78,7 @@ func remoteFiles(t *testing.T, c *client, folder string) map[string]string {
 	var tree struct {
 		Files []syncEntry `json:"files"`
 	}
-	c.get("/api/sync/tree?folder=" + folder).json(t, &tree)
+	c.get("/api/sync/tree?folder="+folder).json(t, &tree)
 	out := map[string]string{}
 	for _, f := range tree.Files {
 		res := c.get("/api/files/" + f.ID + "/download")
@@ -128,7 +128,7 @@ func TestSyncBothWays(t *testing.T) {
 	var vs []Version
 	for _, f := range c.browse(docs.ID).Files {
 		if f.Name == "local.txt" {
-			c.get("/api/files/" + f.ID + "/versions").json(t, &vs)
+			c.get("/api/files/"+f.ID+"/versions").json(t, &vs)
 		}
 	}
 	if len(vs) != 2 {
