@@ -7,8 +7,8 @@
   <Privileged>false</Privileged>
   <Overview>Self-hosted file sharing: upload files, create expiring and password-protected share links. SSO (Tinyauth, Google, any OIDC), users, quotas and malware scanning are set up in the app under Admin, Settings.</Overview>
   <Category>Cloud: Tools:</Category>
-  <Icon>https://git.sgiu.net/underwood02/raccvault/raw/branch/main/docs/logo.png</Icon>
-  <Project>https://git.sgiu.net/underwood02/raccvault</Project>
+  <Icon>https://raw.githubusercontent.com/Spacegoose02/raccvault/main/docs/logo.png</Icon>
+  <Project>https://github.com/Spacegoose02/raccvault</Project>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--user 99:100</ExtraParams>
   <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Type="Port" Display="always" Required="true">8080</Config>
