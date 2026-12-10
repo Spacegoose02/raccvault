@@ -1,6 +1,6 @@
 # Setting up RaccVault on Unraid
 
-This guide takes you from nothing to a working RaccVault on an Unraid server, then through the first things worth setting up: users, libraries, backups and (optionally) a domain with HTTPS. It is written for RaccVault 1.1.0 and Unraid 6.12 or 7.
+This guide takes you from nothing to a working RaccVault on an Unraid server, then through the first things worth setting up: users, libraries, backups and (optionally) a domain with HTTPS. It is written for RaccVault 1.1.1 and Unraid 6.12 or 7.
 
 RaccVault isn't on Community Applications or Docker Hub, so the image is built on your server from the source code. That takes a couple of minutes the first time and needs nothing installed besides Docker, which Unraid already has.
 
@@ -20,10 +20,10 @@ Open a terminal on Unraid (the **>_** icon at the top right of the web UI, or SS
 ```sh
 mkdir -p /mnt/user/appdata/raccvault-src
 cd /mnt/user/appdata/raccvault-src
-wget -qO- https://github.com/Spacegoose02/raccvault/archive/refs/tags/v1.1.0.tar.gz | tar xz --strip-components=1
+wget -qO- https://github.com/Spacegoose02/raccvault/archive/refs/tags/v1.1.1.tar.gz | tar xz --strip-components=1
 ```
 
-If you prefer git: `git clone --branch v1.1.0 https://github.com/Spacegoose02/raccvault.git /mnt/user/appdata/raccvault-src`.
+If you prefer git: `git clone --branch v1.1.1 https://github.com/Spacegoose02/raccvault.git /mnt/user/appdata/raccvault-src`.
 
 ## 2. Make the folders
 
@@ -44,7 +44,7 @@ chown -R 99:100 /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
 
 ```sh
 cd /mnt/user/appdata/raccvault-src
-docker build --build-arg VERSION=1.1.0 -t raccvault:1.1.0 .
+docker build --build-arg VERSION=1.1.1 -t raccvault:1.1.1 .
 ```
 
 This builds the full image, which includes ffmpeg and pdftoppm for video and PDF thumbnails. Add `--target slim` for a smaller image without video and PDF thumbnails.

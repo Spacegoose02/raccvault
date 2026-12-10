@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.1.1 (2026-12-10)
+
+Documentation release. No code changes from v1.1.0, so there's no database migration and nothing to do beyond pulling the new tag.
+
+### Docs
+- **Unraid setup guide** ([docs/unraid.md](docs/unraid.md)): from an empty server to a working RaccVault, then users, libraries, backups and HTTPS behind a reverse proxy.
+- **Feature tour** ([docs/tour.md](docs/tour.md)) with 29 screenshots, and a screenshot gallery at the top of the README.
+- README install steps now download from GitHub, and the Unraid template is the first option.
+
+### Changed
+- The Unraid template's icon and project links point at GitHub (github.com/Spacegoose02/raccvault) instead of git.sgiu.net.
+- `docker-compose.yml`, the Unraid template and the docs use the `raccvault:1.1.1` tag.
+
 ## v1.1.0 (2026-12-10)
 
 ### New
