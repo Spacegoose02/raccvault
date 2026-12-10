@@ -65,11 +65,11 @@ func TestShareWithPeople(t *testing.T) {
 		CanEdit     bool     `json:"can_edit"`
 		Owner       string   `json:"owner"`
 	}
-	bob.get("/api/shared/browse?folder=" + trip.ID).json(t, &br)
+	bob.get("/api/shared/browse?folder="+trip.ID).json(t, &br)
 	if len(br.Folders) != 1 || br.Folders[0].ID != day1.ID || br.CanEdit || br.Owner != "alice" {
 		t.Fatalf("browse = %+v", br)
 	}
-	bob.get("/api/shared/browse?folder=" + day1.ID).json(t, &br)
+	bob.get("/api/shared/browse?folder="+day1.ID).json(t, &br)
 	if len(br.Breadcrumbs) != 2 || br.Breadcrumbs[0].ID != trip.ID || len(br.Files) != 1 {
 		t.Fatalf("browse day1 = %+v", br)
 	}
