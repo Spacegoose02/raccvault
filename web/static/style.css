@@ -138,3 +138,10 @@ dialog .spacer { flex:1; }
 
 kbd { font:12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding:2px 6px; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; background:rgba(255,255,255,.04); white-space:nowrap; }
 #dropzone.pasted { border-color:var(--orange); background:rgba(204,85,0,.08); }
+
+/* ---- email, my shares, search ---- */
+.user-link { color:var(--text); font-weight:500; }
+.user-link:hover { color:var(--accent-text); }
+.test-row { display:flex; gap:8px; align-items:center; }
+.test-row input { margin:0; flex:1; }
+.test-row button { white-space:nowrap; }

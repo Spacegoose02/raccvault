@@ -177,6 +177,7 @@ func (a *App) handleRequestUploadChunk(w http.ResponseWriter, r *http.Request) {
 		f, err := a.finishUpload(up, sum, &req.ID)
 		if err == nil {
 			a.auditAs(r, 0, f.Uploader, "request.upload", req.Title, f.Name+" ("+humanSize(f.Size)+")")
+			a.alertRequestUpload(req, f)
 		}
 		return f, err
 	})

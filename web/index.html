@@ -18,7 +18,7 @@
     <button class="tab" data-view="trash">Trash</button>
     <button class="tab" data-view="admin" id="admin-tab" hidden>Admin</button>
   </nav>
-  <div id="userbox" hidden><span id="username"></span> <button id="logout" class="link">Log out</button></div>
+  <div id="userbox" hidden><button id="username" class="link user-link" title="Account and email alerts"></button> <button id="logout" class="link">Log out</button></div>
 </header>
 
 <main>
@@ -201,11 +201,58 @@
           <button type="button" class="secondary" id="test-clam">Test connection</button> <span id="clam-result" class="small"></span>
         </div>
 
+        <div class="card">
+          <h2>Email</h2>
+          <p class="muted small">RaccVault emails people when someone uploads through their request links, when their share links are downloaded, when they're nearly out of space, and when the malware scanner blocks a file. Each person chooses which ones under Account.</p>
+          <label class="check"><input type="checkbox" name="smtp_enabled"> Send email alerts</label>
+          <div class="grid2">
+            <label>SMTP server <input name="smtp_host" placeholder="smtp.gmail.com"></label>
+            <label>Security
+              <select name="smtp_security">
+                <option value="starttls">STARTTLS (usually port 587)</option>
+                <option value="tls">TLS (usually port 465)</option>
+                <option value="none">None (local relay only)</option>
+              </select>
+            </label>
+            <label>Port <input name="smtp_port" type="number" min="1" max="65535" placeholder="587"></label>
+            <label>From address <input name="smtp_from" placeholder="RaccVault &lt;files@example.com&gt;"></label>
+            <label>Username (optional) <input name="smtp_username" autocomplete="off"></label>
+            <label>Password <input name="smtp_password" type="password" autocomplete="new-password"></label>
+          </div>
+          <p class="muted small">Links in emails use the Public URL above, so set it too. For Gmail, use an app password.</p>
+          <div class="test-row">
+            <input name="smtp_test_to" type="email" placeholder="Send test to (default: your address)">
+            <button type="button" class="secondary" id="test-email">Send test email</button>
+          </div>
+          <p id="email-result" class="small"></p>
+        </div>
+
         <div class="save-bar"><span id="settings-status" class="small"></span><button type="submit">Save settings</button></div>
       </form>
     </div>
   </section>
 </main>
+
+<dialog id="account-dialog">
+  <form id="account-form" method="dialog">
+    <h2>Account</h2>
+    <p class="muted small" id="account-who"></p>
+    <label>Display name <input name="display_name" maxlength="100" autocomplete="name"></label>
+    <label>Email address <input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+    <h3>Email me when</h3>
+    <p class="muted small" id="account-mail-off" hidden>Email isn't set up on this server yet. An admin can turn it on under Admin, Settings. Your choices are saved for when it is.</p>
+    <label class="check"><input type="checkbox" name="n_uploads"> someone uploads files through one of my request links</label>
+    <label class="check"><input type="checkbox" name="n_downloads"> someone downloads from one of my share links</label>
+    <label class="check"><input type="checkbox" name="n_storage"> I've used 90% of my storage</label>
+    <label class="check"><input type="checkbox" name="n_security"> the malware scanner blocks one of my files<span id="n-security-admin"> (as an admin: anyone's)</span></label>
+    <p class="muted small">Bursts are bundled: 30 photos in a minute arrive as one email.</p>
+    <p id="account-error" class="error"></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="versions-dialog">
   <div class="dialog-body">

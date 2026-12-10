@@ -26,6 +26,7 @@ type Settings struct {
 	MaxVersions    int            `json:"max_versions"`
 	AuditDays      int            `json:"audit_days"`
 	ClamAV         ClamAV         `json:"clamav"`
+	SMTP           SMTP           `json:"smtp"`
 }
 
 type OIDCProvider struct {
@@ -110,6 +111,7 @@ func defaultSettings(cfg Config) Settings {
 		MaxVersions:   10,
 		AuditDays:     90,
 		ClamAV:        ClamAV{Address: "clamav:3310", OnInfected: "block"},
+		SMTP:          SMTP{Port: 587, Security: "starttls"},
 	}
 	if cfg.ProxyHeader != "" {
 		s.ForwardAuth = ForwardAuth{Enabled: true, Header: cfg.ProxyHeader, TrustedProxies: cfg.TrustedProxies,
@@ -223,7 +225,7 @@ func (s *Settings) validate(old Settings) error {
 	if s.ClamAV.OnInfected != "delete" {
 		s.ClamAV.OnInfected = "block"
 	}
-	return nil
+	return s.SMTP.validate(old.SMTP)
 }
 
 // redacted returns settings safe to send to the browser.
@@ -235,6 +237,8 @@ func (s Settings) redacted() Settings {
 		p.ClientSecret = ""
 		out.Providers[i] = p
 	}
+	out.SMTP.HasPassword = s.SMTP.Password != ""
+	out.SMTP.Password = ""
 	return out
 }
 

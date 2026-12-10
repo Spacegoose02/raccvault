@@ -128,6 +128,7 @@ func main() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
+		app.flushAlerts()
 	}()
 	log.Printf("raccvault %s listening on %s (data: %s)", version, cfg.Addr, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

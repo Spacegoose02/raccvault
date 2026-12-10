@@ -299,6 +299,7 @@ func (a *App) countDownload(w http.ResponseWriter, r *http.Request, sh *Share, w
 		return false
 	}
 	a.auditAs(r, 0, "", "share.download", a.shareLabel(sh), what)
+	a.alertShareDownload(sh, what, clientIP(r))
 	return true
 }
 

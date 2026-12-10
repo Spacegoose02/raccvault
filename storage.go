@@ -141,6 +141,7 @@ func (a *App) commitFile(tmp string, f *File) (*File, error) {
 		}
 	}
 	if existing != nil && existing.SHA256 == f.SHA256 {
+		existing.unchanged = true
 		return existing, nil // identical re-upload: nothing to do
 	}
 	if existing != nil {

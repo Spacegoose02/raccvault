@@ -28,6 +28,7 @@ type App struct {
 	sc       settingsCache
 	oidc     oidcCache
 	work     chan struct{} // wakes background workers (scans, thumbnails)
+	mail     notifier
 }
 
 func newApp(cfg Config, store *Store) (*App, error) {
@@ -55,6 +56,7 @@ func newApp(cfg Config, store *Store) (*App, error) {
 	}
 	a := &App{cfg: cfg, store: store, secret: secret, tmpl: tmpl, limiter: newRateLimiter(10, time.Minute),
 		work: make(chan struct{}, 1)}
+	a.mail.delay = time.Minute
 	a.oidc.reset()
 	if err := a.loadSettings(); err != nil {
 		return nil, err
@@ -101,6 +103,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", a.handleLogin)
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
+	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
 
 	mux.HandleFunc("GET /api/browse", a.auth(a.handleBrowse))
 	mux.HandleFunc("GET /api/folders", a.auth(a.handleAllFolders))
@@ -139,6 +142,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/settings", a.admin(a.handleGetSettings))
 	mux.HandleFunc("PUT /api/admin/settings", a.admin(a.handlePutSettings))
 	mux.HandleFunc("POST /api/admin/settings/test-clamav", a.admin(a.handleTestClamAV))
+	mux.HandleFunc("POST /api/admin/settings/test-email", a.admin(a.handleTestEmail))
 	mux.HandleFunc("GET /api/admin/users", a.admin(a.handleListUsers))
 	mux.HandleFunc("POST /api/admin/users", a.admin(a.handleCreateUser))
 	mux.HandleFunc("PATCH /api/admin/users/{id}", a.admin(a.handleUpdateUser))
@@ -391,7 +395,7 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request, u *User) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user": u, "public_url": s.PublicURL, "max_upload_bytes": s.maxUploadBytes(),
 		"logout_url": s.ForwardAuth.LogoutURL, "chunk_bytes": a.cfg.ChunkBytes, "trash_days": s.TrashDays,
-		"used_bytes": used, "quota_bytes": a.quotaBytes(u),
+		"used_bytes": used, "quota_bytes": a.quotaBytes(u), "email_enabled": s.SMTP.Enabled,
 	})
 }
 

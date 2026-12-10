@@ -195,7 +195,10 @@ func (a *App) finishUpload(up *Upload, sum string, requestID *string) (*File, er
 	if err != nil {
 		return nil, err
 	}
-	a.store.deleteUpload(up.ID)
+	a.store.deleteUpload(up.ID) // before the quota check: in-progress uploads count as used
+	if !file.unchanged {
+		a.alertQuota(file.OwnerID, up.Size)
+	}
 	return file, nil
 }
 

@@ -62,6 +62,7 @@ func (a *App) runScans(ctx context.Context) {
 			case result != "":
 				log.Printf("clamav: %s is infected: %s", p.Name, result)
 				a.auditAs(nil, 0, "", "scan.infected", p.Name, result)
+				a.alertMalware(a.store.fileOwner(p.ID), p.Name, result, s.ClamAV.OnInfected == "delete")
 				if s.ClamAV.OnInfected == "delete" {
 					a.purgeFile(p.ID)
 				} else {

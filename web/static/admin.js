@@ -161,6 +161,11 @@ window.RVAdmin = (function () {
     f.fa_admin_groups.value = fa.admin_groups; f.fa_logout.value = fa.logout_url;
     const c = settings.clamav;
     f.clam_enabled.checked = c.enabled; f.clam_address.value = c.address; f.clam_on_infected.value = c.on_infected || 'block';
+    const m = settings.smtp || {};
+    f.smtp_enabled.checked = !!m.enabled; f.smtp_host.value = m.host || ''; f.smtp_port.value = m.port || '';
+    f.smtp_security.value = m.security || 'starttls'; f.smtp_from.value = m.from || ''; f.smtp_username.value = m.username || '';
+    f.smtp_password.value = ''; f.smtp_password.placeholder = m.has_password ? 'Saved. Leave empty to keep it' : '';
+    $('#email-result').textContent = '';
     $('#settings-status').textContent = '';
     renderProviders();
   }
@@ -225,6 +230,7 @@ window.RVAdmin = (function () {
       forward_auth: { enabled: f.fa_enabled.checked, header: f.fa_header.value.trim(), trusted_proxies: f.fa_trusted.value.trim(),
         admin_groups: f.fa_admin_groups.value.trim(), logout_url: f.fa_logout.value.trim() },
       clamav: { enabled: f.clam_enabled.checked, address: f.clam_address.value.trim(), on_infected: f.clam_on_infected.value },
+      smtp: smtpFromForm(f),
     };
     try {
       await api('PUT', '/api/admin/settings', body);
@@ -236,6 +242,19 @@ window.RVAdmin = (function () {
       return;
     }
     $('#settings-status').className = 'small ok';
+  });
+
+  function smtpFromForm(f) {
+    return { enabled: f.smtp_enabled.checked, host: f.smtp_host.value.trim(), port: Number(f.smtp_port.value || 0),
+      security: f.smtp_security.value, from: f.smtp_from.value.trim(), username: f.smtp_username.value.trim(), password: f.smtp_password.value };
+  }
+  $('#test-email').addEventListener('click', async () => {
+    const f = $('#settings-form'), out = $('#email-result');
+    out.textContent = 'Sending…'; out.className = 'small muted';
+    try {
+      const r = await api('POST', '/api/admin/settings/test-email', { smtp: smtpFromForm(f), to: f.smtp_test_to.value.trim() });
+      out.textContent = r.message; out.className = r.ok ? 'small ok' : 'small error';
+    } catch (err) { out.textContent = err.message; out.className = 'small error'; }
   });
 
   $('#test-clam').addEventListener('click', async () => {

@@ -183,9 +183,14 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 		httpError(w, http.StatusBadRequest, "no file in upload (field name must be 'file')")
 		return
 	}
+	var total int64
 	for _, s := range saved {
 		a.audit(r, u, "file.upload", s.Name, humanSize(s.Size))
+		if !s.unchanged {
+			total += s.Size
+		}
 	}
+	a.alertQuota(u.ID, total)
 	writeJSON(w, http.StatusCreated, saved)
 }
 

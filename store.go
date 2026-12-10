@@ -254,14 +254,16 @@ type User struct {
 	Disabled    bool   `json:"disabled"`
 	CreatedAt   int64  `json:"created_at"`
 	HasPassword bool   `json:"has_password"`
+	Notify      Notify `json:"notify"`
 }
 
-const userCols = `u.id, u.username, u.is_admin, u.email, u.display_name, u.auth_source, u.quota_mb, u.disabled, u.created_at, u.password_hash!='!'`
+const userCols = `u.id, u.username, u.is_admin, u.email, u.display_name, u.auth_source, u.quota_mb, u.disabled, u.created_at, u.password_hash!='!', u.notify_uploads, u.notify_downloads, u.notify_storage, u.notify_security`
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var q sql.NullInt64
-	err := sc.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.Email, &u.DisplayName, &u.AuthSource, &q, &u.Disabled, &u.CreatedAt, &u.HasPassword)
+	err := sc.Scan(&u.ID, &u.Username, &u.IsAdmin, &u.Email, &u.DisplayName, &u.AuthSource, &q, &u.Disabled, &u.CreatedAt, &u.HasPassword,
+		&u.Notify.Uploads, &u.Notify.Downloads, &u.Notify.Storage, &u.Notify.Security)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -394,6 +396,7 @@ type File struct {
 	Thumb     int      `json:"thumb"`
 	Path      string   `json:"path,omitempty"` // relative path inside a shared folder
 	Shares    []*Share `json:"shares"`
+	unchanged bool     // set by commitFile when an upload matched the existing content
 }
 
 const fileCols = `f.id, f.owner_id, f.folder_id, f.name, f.size, f.sha256, f.mime, f.created_at, f.expires_at, f.deleted_at, f.request_id, f.uploader, f.version, f.scan_status, f.scan_detail, f.thumb`

@@ -119,6 +119,32 @@ $('#login-form').addEventListener('submit', async (e) => {
   } catch (err) { $('#login-error').textContent = err.message; }
 });
 
+// ---------- account ----------
+$('#username').addEventListener('click', () => {
+  const u = config.user, f = $('#account-form');
+  $('#account-who').textContent = `Signed in as ${u.username}` + (u.auth_source !== 'local' ? ' through single sign-on' : '');
+  f.display_name.value = u.display_name || '';
+  f.email.value = u.email || '';
+  f.n_uploads.checked = u.notify.uploads; f.n_downloads.checked = u.notify.downloads;
+  f.n_storage.checked = u.notify.storage; f.n_security.checked = u.notify.security;
+  $('#n-security-admin').hidden = !u.is_admin;
+  $('#account-mail-off').hidden = !!config.email_enabled;
+  $('#account-error').textContent = '';
+  $('#account-dialog').showModal();
+});
+$('#account-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    config.user = await api('PATCH', '/api/me', {
+      display_name: f.display_name.value, email: f.email.value,
+      notify: { uploads: f.n_uploads.checked, downloads: f.n_downloads.checked, storage: f.n_storage.checked, security: f.n_security.checked },
+    });
+    $('#username').textContent = config.user.display_name || config.user.username;
+    $('#account-dialog').close();
+  } catch (err) { $('#account-error').textContent = err.message; }
+});
+
 $('#logout').addEventListener('click', async () => {
   await api('POST', '/api/logout').catch(() => {});
   if (config.user && config.user.auth_source === 'proxy' && config.logout_url) { location.href = config.logout_url; return; }
