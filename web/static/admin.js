@@ -6,10 +6,11 @@ window.RVAdmin = (function () {
   let auditBefore = 0;
 
   function show(sub) {
-    if (!['dashboard', 'users', 'activity', 'settings'].includes(sub)) sub = 'dashboard';
+    if (!['dashboard', 'users', 'activity', 'backup', 'settings'].includes(sub)) sub = 'dashboard';
+    clearTimeout(backupTimer);
     $$('.sub').forEach((s) => (s.hidden = s.id !== `sub-${sub}`));
     $$('.subtab').forEach((t) => t.classList.toggle('active', t.dataset.sub === sub));
-    ({ dashboard: loadDashboard, users: loadUsers, activity: () => loadAudit(true), settings: loadSettings })[sub]();
+    ({ dashboard: loadDashboard, users: loadUsers, activity: () => loadAudit(true), backup: loadBackup, settings: loadSettings })[sub]();
   }
   $$('.subtab').forEach((t) => t.addEventListener('click', () => { location.hash = `admin/${t.dataset.sub}`; }));
 
@@ -146,6 +147,67 @@ window.RVAdmin = (function () {
   $('#audit-action').addEventListener('change', () => loadAudit(true));
   let t; $('#audit-user').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => loadAudit(true), 300); });
   $('#audit-more').addEventListener('click', () => loadAudit(false));
+
+  // ---------- backup ----------
+  let backupTimer = 0;
+  async function loadBackup() {
+    clearTimeout(backupTimer);
+    let d;
+    try { d = await api('GET', '/api/admin/backup'); } catch (err) { report(err); return; }
+    if (location.hash !== '#admin/backup') return;
+    const b = d.settings, lb = d.last_backup, running = d.running;
+    const st = $('#backup-status');
+    if (running === 'backup') st.textContent = `Backing up… ${d.done} of ${d.total} files`;
+    else if (!b.dir) st.textContent = 'No backup folder yet. Set one under Schedule, or use Download backup for a one-off copy.';
+    else if (lb) st.textContent = `Last backup ${fmtTime(d.last_backup_at)}: ${lb.copied} new ${lb.copied === 1 ? 'file' : 'files'} (${humanSize(lb.copied_bytes)}), ${lb.reused} unchanged.` +
+      (b.interval_hours ? ` Next one about ${fmtTime(d.last_backup_at + b.interval_hours * 3600)}.` : '');
+    else st.textContent = `Backups go to ${b.dir}. None made yet.`;
+    if (d.last_error) st.append(el('div', { class: 'error' }, `The last run failed: ${d.last_error}`));
+    if (lb && lb.problems && lb.problems.length) st.append(el('div', { class: 'error' }, `${lb.problems.length} file(s) couldn't be backed up because the original is damaged. Run an integrity check for details.`));
+    const prog = $('#backup-progress');
+    prog.hidden = !running;
+    prog.firstChild.style.width = d.total ? `${(d.done / d.total) * 100}%` : '5%';
+    $('#backup-run').disabled = !!running || !b.dir;
+    $('#check-run').disabled = !!running;
+    const tbody = $('#snapshots tbody'); tbody.replaceChildren();
+    for (const s of d.snapshots.slice().reverse()) {
+      tbody.append(el('tr', {}, el('td', {}, s.created_at ? fmtTime(s.created_at) : s.name, el('div', { class: 'muted small' }, s.name)),
+        el('td', {}, String(s.files ?? '')), el('td', { class: 'nowrap' }, s.bytes != null ? humanSize(s.bytes) : '')));
+    }
+    $('#snapshots').hidden = !d.snapshots.length;
+    const c = d.last_check, cs = $('#check-status'), probs = $('#check-problems');
+    probs.replaceChildren();
+    if (running === 'check') { cs.textContent = `Checking… ${d.done} of ${d.total} files`; cs.className = 'muted'; }
+    else if (!c) { cs.textContent = 'Not checked yet.'; cs.className = 'muted'; }
+    else if (!c.problems.length) { cs.textContent = `✓ All ${c.blobs} stored files (${humanSize(c.bytes)}) and the database were fine on ${fmtTime(c.at)}.`; cs.className = 'ok'; }
+    else {
+      cs.textContent = `${c.problems.length} problem${c.problems.length === 1 ? '' : 's'} found on ${fmtTime(c.at)}. Restore the affected files from a backup, or ask their owners to upload them again.`;
+      cs.className = 'error';
+      for (const p of c.problems) probs.append(el('li', {}, p));
+    }
+    const f = $('#backup-form');
+    if (document.activeElement?.form !== f) {
+      f.dir.value = b.dir; f.interval_hours.value = b.interval_hours; f.keep.value = b.keep; f.check_days.value = b.check_days;
+    }
+    if (running) backupTimer = setTimeout(loadBackup, 1000);
+  }
+  async function startMaint(kind) {
+    try { await api('POST', `/api/admin/backup/${kind}`); } catch (err) { report(err); }
+    loadBackup();
+  }
+  $('#backup-run').addEventListener('click', () => startMaint('backup'));
+  $('#check-run').addEventListener('click', () => startMaint('check'));
+  $('#backup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target, out = $('#backup-form-status');
+    try {
+      const d = await api('GET', '/api/admin/settings');
+      await api('PUT', '/api/admin/settings', { ...d.settings, backup: { dir: f.dir.value.trim(),
+        interval_hours: Number(f.interval_hours.value || 0), keep: Number(f.keep.value || 7), check_days: Number(f.check_days.value || 0) } });
+      out.textContent = 'Saved ✓'; out.className = 'small ok';
+      loadBackup();
+    } catch (err) { out.textContent = err.message; out.className = 'small error'; }
+  });
 
   // ---------- settings ----------
   async function loadSettings() {

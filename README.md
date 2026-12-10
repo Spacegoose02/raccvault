@@ -11,6 +11,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Uploads** that are chunked and resumable: drag and drop, paste a copied photo or screenshot with Ctrl+V / ⌘V, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
 - **Folders** with breadcrumbs, rename and move, **search** across all folders, and sortable columns (name, size, date)
 - **Library**: browse, preview, download and share folders that already live on the server, such as Unraid user shares, without copying them in. Mounted read-only; admins choose which folders appear and who can open them
+- **Backups with an integrity check**: scheduled, incremental backups to a folder (only changed files are copied, the last N kept), a one-click downloadable backup, and a check that re-reads every stored file against its SHA-256. Admins are alerted if anything is damaged
 - **Two-factor sign-in** with any authenticator app, plus single-use recovery codes. Admins can reset it for someone who lost their phone
 - **API tokens** for scripts and the sync app, full or read-only, with expiry
 - **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
@@ -95,6 +96,31 @@ Run a ClamAV container next to RaccVault, for example:
 ```
 
 Then in **Admin, Settings, Malware scanning** turn it on, set the address to `clamav:3310` (or `<unraid ip>:3310`), and click **Test** to send the harmless EICAR test file. New uploads are scanned in the background; infected files are blocked from download or deleted, depending on the setting.
+
+## Backups
+
+Under **Admin, Backup**:
+
+- **Back up now / on a schedule** into a folder you map into the container, such as `/backups`. Put it on a different disk from appdata (another array share, an Unassigned Device, or a NAS mount). Each backup is a consistent copy of the database plus any stored files not already in the backup folder, so after the first one they are quick. RaccVault keeps the newest N and removes files no kept backup needs.
+- **Download backup** gives you the same thing as a single `.tar` file.
+- **Integrity check** re-reads every stored file and compares it with its SHA-256, and runs SQLite's own check on the database. It can run on a schedule (weekly by default). Admins get an email alert (Security alerts) if something is missing or damaged, naming the affected files.
+
+Every backup is checked too: files are hashed as they're copied, so a backup never holds a silently damaged copy.
+
+### Restoring
+
+Stop RaccVault, then run the restore from the same image with the same volumes:
+
+```sh
+# check a backup without changing anything
+docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.0.0 verify-backup -from /backups
+# restore the newest backup into /data (the current database is kept as raccvault.db.before-restore)
+docker run --rm -v /mnt/user/appdata/raccvault:/data -v /mnt/user/backups/raccvault:/backups:ro \
+  raccvault:1.0.0 restore -from /backups -force
+# or restore a downloaded .tar, or pick an older snapshot with -snapshot <name>
+```
+
+Restoring verifies every file before it writes anything, and stops if the backup itself is damaged.
 
 ## Sync app (Windows, Linux, macOS)
 

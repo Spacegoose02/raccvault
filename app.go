@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,9 @@ type App struct {
 	oidc     oidcCache
 	work     chan struct{} // wakes background workers (scans, thumbnails)
 	mail     notifier
+	maint    maintJob
+	jobs     sync.WaitGroup
+	jobCtx   context.Context
 }
 
 func newApp(cfg Config, store *Store) (*App, error) {
@@ -64,6 +68,7 @@ func newApp(cfg Config, store *Store) (*App, error) {
 	if err := a.migrateBlobs(); err != nil {
 		return nil, err
 	}
+	a.loadMaint()
 	return a, nil
 }
 
@@ -170,6 +175,9 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/users/{id}", a.admin(a.handleDeleteUser))
 	mux.HandleFunc("GET /api/admin/stats", a.admin(a.handleStats))
 	mux.HandleFunc("GET /api/admin/audit", a.admin(a.handleAudit))
+	mux.HandleFunc("GET /api/admin/backup", a.admin(a.handleMaintStatus))
+	mux.HandleFunc("POST /api/admin/backup/{kind}", a.admin(a.handleMaintStart))
+	mux.HandleFunc("GET /api/admin/backup/download", a.admin(a.handleBackupDownload))
 
 	// Public share links
 	mux.HandleFunc("GET /s/{token}", a.handleSharePage)

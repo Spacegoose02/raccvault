@@ -14,6 +14,8 @@ services:
       - /mnt/user/appdata/raccvault:/data
       # Existing Unraid shares to offer as libraries (read-only). Pick them in the app.
       - /mnt/user:/library:ro
+      # Where scheduled backups go (Admin, Backup). Ideally on a different disk.
+      - /mnt/user/backups/raccvault:/backups
     environment:
       ADMIN_USER: admin
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}

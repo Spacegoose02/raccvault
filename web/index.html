@@ -203,8 +203,47 @@
       <button class="subtab" data-sub="dashboard">Dashboard</button>
       <button class="subtab" data-sub="users">Users</button>
       <button class="subtab" data-sub="activity">Activity</button>
+      <button class="subtab" data-sub="backup">Backup</button>
       <button class="subtab" data-sub="settings">Settings</button>
     </nav>
+
+    <div id="sub-backup" class="sub" hidden>
+      <div class="card">
+        <div class="toolbar"><h2>Backups</h2>
+          <div class="actions"><a class="button secondary" id="backup-download" href="/api/admin/backup/download" download>Download backup</a>
+          <button id="backup-run">Back up now</button></div></div>
+        <p id="backup-status" class="muted"></p>
+        <div class="usage-bar" id="backup-progress" hidden><div></div></div>
+        <table id="snapshots">
+          <thead><tr><th>Snapshot</th><th>Files</th><th>Size</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="toolbar"><h2>Integrity check</h2><button id="check-run" class="secondary">Check now</button></div>
+        <p class="muted small">Reads every stored file and compares it with its SHA-256 fingerprint, and checks the database for damage. Admins get an alert if anything is wrong.</p>
+        <p id="check-status"></p>
+        <ul id="check-problems" class="problems"></ul>
+      </div>
+      <form id="backup-form" class="card">
+        <h2>Schedule</h2>
+        <label>Backup folder <input name="dir" placeholder="/backups"></label>
+        <p class="muted small">A path inside the container. On Unraid, map a share on another disk (or an Unassigned Device) to <code>/backups</code>. Each backup only copies files that changed since the last one.</p>
+        <div class="row3">
+          <label>Back up every (hours, 0 = only by hand) <input type="number" min="0" name="interval_hours"></label>
+          <label>Keep this many backups <input type="number" min="1" name="keep"></label>
+          <label>Check integrity every (days, 0 = off) <input type="number" min="0" name="check_days"></label>
+        </div>
+        <div class="toolbar"><span id="backup-form-status" class="small"></span><button>Save schedule</button></div>
+      </form>
+      <div class="card">
+        <h2>Restoring</h2>
+        <p class="muted small">Stop the container, then run one of these from its console (or with <code>docker run --rm</code> on the same volumes). <code>verify-backup</code> only checks; <code>restore</code> checks first and then writes the backup into <code>/data</code>.</p>
+        <pre class="code">raccvault verify-backup -from /backups
+raccvault restore -from /backups -force
+raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
+      </div>
+    </div>
 
     <div id="sub-dashboard" class="sub" hidden>
       <div class="stats" id="stats"></div>

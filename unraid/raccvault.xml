@@ -14,6 +14,7 @@
   <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Type="Port" Display="always" Required="true">8080</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/raccvault" Mode="rw" Type="Path" Display="always" Required="true" Description="Database and uploaded files">/mnt/user/appdata/raccvault</Config>
   <Config Name="Library (Unraid shares)" Target="/library" Default="/mnt/user" Mode="ro" Type="Path" Display="always" Required="false" Description="Read-only. Existing shares you can offer in RaccVault: add them under Admin, Settings, Library">/mnt/user</Config>
+  <Config Name="Backups" Target="/backups" Default="/mnt/user/backups/raccvault" Mode="rw" Type="Path" Display="always" Required="false" Description="Where scheduled backups go (set the folder to /backups under Admin, Backup). Ideally on a different disk from appdata">/mnt/user/backups/raccvault</Config>
   <Config Name="Admin user" Target="ADMIN_USER" Default="admin" Type="Variable" Display="always" Required="true">admin</Config>
   <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Type="Variable" Display="always" Required="true" Mask="true" Description="Setting it again on restart resets the admin password"></Config>
   <Config Name="Public URL" Target="PUBLIC_URL" Default="" Type="Variable" Display="always" Required="false" Description="e.g. https://files.example.com, used when building share links"></Config>

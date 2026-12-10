@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -95,6 +96,10 @@ func main() {
 		fmt.Println("raccvault", version)
 		return
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "restore" || os.Args[1] == "verify-backup") {
+		restoreCmd(os.Args[1], os.Args[2:])
+		return
+	}
 	cfg := loadConfig()
 	for _, d := range []string{"blobs", "thumbs", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o750); err != nil {
@@ -120,6 +125,8 @@ func main() {
 	defer stop()
 	go app.cleanupLoop(ctx)
 	go app.workerLoop(ctx)
+	app.jobCtx = ctx
+	go app.maintenanceLoop(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -132,9 +139,33 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
 		app.flushAlerts()
+		app.jobs.Wait()
 	}()
 	log.Printf("raccvault %s listening on %s (data: %s)", version, cfg.Addr, cfg.DataDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
+	}
+}
+
+func restoreCmd(cmd string, args []string) {
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	from := fs.String("from", "", "backup folder (e.g. /backups) or a downloaded .tar")
+	snapshot := fs.String("snapshot", "", "snapshot name in a backup folder (default: newest)")
+	data := fs.String("data", env("DATA_DIR", "/data"), "RaccVault data folder to restore into")
+	force := fs.Bool("force", false, "replace an existing database (it's kept as raccvault.db.before-restore)")
+	fs.Usage = func() {
+		fmt.Fprintf(os.Stderr, "raccvault %s -from <backup folder or .tar> [-snapshot name] [-data /data] [-force]\n\n"+
+			"verify-backup checks every stored file against its SHA-256 without changing anything.\n"+
+			"restore does the same, then writes the backup into the data folder. Stop RaccVault first.\n\n", cmd)
+		fs.PrintDefaults()
+	}
+	fs.Parse(args)
+	if *from == "" {
+		fs.Usage()
+		os.Exit(2)
+	}
+	if err := restoreBackup(*from, *snapshot, *data, cmd == "verify-backup", *force, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
 	}
 }

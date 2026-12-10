@@ -28,6 +28,7 @@ type Settings struct {
 	ClamAV         ClamAV         `json:"clamav"`
 	SMTP           SMTP           `json:"smtp"`
 	Libraries      []Library      `json:"libraries"`
+	Backup         BackupSettings `json:"backup"`
 }
 
 type OIDCProvider struct {
@@ -108,6 +109,7 @@ func defaultSettings(cfg Config) Settings {
 		PasswordLogin: !cfg.DisableLocalLogin,
 		Providers:     []OIDCProvider{},
 		Libraries:     []Library{},
+		Backup:        BackupSettings{Keep: 7, IntervalHours: 24, CheckDays: 7},
 		MaxUploadMB:   cfg.MaxUploadBytes >> 20,
 		TrashDays:     cfg.TrashDays,
 		MaxVersions:   10,
@@ -294,6 +296,10 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request, u *User)
 		s.Libraries = []Library{}
 	}
 	if err := a.validateLibraries(s.Libraries); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Backup.validate(a.cfg.DataDir); err != nil {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
