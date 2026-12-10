@@ -20,7 +20,7 @@
 </section>
 {{else}}
 {{$tok := .Share.Token}}
-<section class="card {{if .Folder}}wide{{else}}narrow{{end}} center">
+<section class="card {{if or .Folder .Text .CanReveal}}wide{{else}}narrow{{end}} center">
   <div class="file-icon">{{if .Folder}}📁{{else}}📄{{end}}</div>
   <h2 class="filename">{{if .File}}{{.File.Name}}{{else}}{{.Folder.Name}}{{end}}</h2>
   <p class="muted">
@@ -33,6 +33,17 @@
       <label>This {{if .Folder}}folder{{else}}file{{end}} is password protected <input name="password" type="password" autofocus required></label>
       {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
       <button type="submit">Unlock</button>
+    </form>
+  {{else if .Text}}
+    <div class="paste left">
+      <div class="paste-bar"><span class="muted small">{{if .Revealed}}{{if eq .Remaining 0}}This link is now used up. Copy the text before you leave this page.{{else}}Shown once; {{.Remaining}} more view{{if ne .Remaining 1}}s{{end}} left.{{end}}{{else}}Text{{end}}</span>
+        <span><button type="button" class="secondary small" id="copy-text">Copy</button>{{if not .Revealed}} <a class="button small secondary" href="/s/{{$tok}}/download">Download</a>{{end}}</span></div>
+      <pre class="paste-text" id="paste-text">{{.Text}}</pre>
+    </div>
+  {{else if .CanReveal}}
+    <form method="post" action="/s/{{$tok}}/view">
+      <p class="muted">{{if eq .Remaining 1}}This text can be shown once. After that the link stops working.{{else}}Showing this text uses up one of the {{.Remaining}} views left on this link.{{end}}</p>
+      <button type="submit">Show text</button>
     </form>
   {{else if .File}}
     {{if .CanPreview}}
@@ -69,5 +80,6 @@
 </section>
 {{end}}
 </main>
+<script src="/static/share.js"></script>
 </body>
 </html>

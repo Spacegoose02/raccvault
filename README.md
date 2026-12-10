@@ -16,6 +16,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **API tokens** for scripts and the sync app, full or read-only, with expiry
 - **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
 - **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
+- **Paste text to get a link**: paste notes, a config or a log (or just press Ctrl+V on the Files page) and get a share link that shows the text with a copy button. Expiry, password and burn-after-reading work as for any link; bots that preview links can't use up a one-time view
 - **Share links** for files *or whole folders*: expiry (1h / 1d / 7d / 30d / never), optional password, optional download limit (1 = burn after reading). Folder links list every file and offer a one-click **.zip** built on the fly
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages
 - **File request links**: send someone a link and they can upload into one of your folders without an account (optional file limit and expiry)
@@ -162,6 +163,9 @@ Create an API token under Account (click your name) and send it as a bearer toke
 
 ```sh
 curl -H "Authorization: Bearer rv_..." -F file=@movie.mkv "https://files.example.com/api/files?folder=<id>"
+# turn text into a link (returns {"path": "/s/…"})
+curl -H "Authorization: Bearer rv_..." -H 'Content-Type: application/json' \
+  -d "$(jq -Rs '{text: ., expires_in_hours: 24}' < error.log)" https://files.example.com/api/pastes
 ```
 
 Tokens can be read-only and can expire. Or sign in with a session cookie:

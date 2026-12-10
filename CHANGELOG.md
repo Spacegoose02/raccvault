@@ -8,6 +8,7 @@
 - **Backups**: under Admin, Backup. Scheduled incremental backups to a folder such as `/backups` (keeps the newest N), a one-click Download backup (.tar), and an integrity check that re-reads every stored file against its SHA-256 and checks the database. Admins get an alert if anything is damaged. `raccvault verify-backup` and `raccvault restore` bring a backup back.
 - **Two-factor sign-in** with any authenticator app, plus 10 single-use recovery codes. Admins can reset it for someone who lost their phone.
 - **API tokens** (Account page): full or read-only, optional expiry. Send as `Authorization: Bearer rv_…`; no browser session needed.
+- **Paste text to get a link**: a Paste text button (or Ctrl+V with text on the Files page) saves the text into a Pastes folder and copies a share link. The share page shows the text with a Copy button. Burn-after-reading links need a click on "Show text", so chat apps that preview links don't use them up. Also available as `POST /api/pastes` for scripts.
 - **Search**: a search box on the Files page finds files and folders by name across all your folders, and shows where each one lives.
 - **Sorting**: click Name, Size or Added to sort; the choice is remembered. Works on search results too.
 - **My shares**: a new tab listing every share link you've made, with status (working, expired, limit reached, in trash), downloads and expiry. Revoke from there, or clear out dead links in one go.

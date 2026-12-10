@@ -176,3 +176,9 @@ pre.codes { background:var(--bg); border-radius:8px; padding:10px 14px; columns:
 pre.code { background:var(--bg); border-radius:8px; padding:10px 14px; overflow-x:auto; font-size:13px; }
 ul.problems { margin:6px 0 0; padding-left:20px; color:var(--danger, #b00020); font-size:14px; }
 ul.problems:empty { display:none; }
+/* pastes */
+.paste { margin-top:12px; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+.paste-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px; background:var(--bg); border-bottom:1px solid var(--border); }
+.paste-text { margin:0; padding:12px 14px; max-height:60vh; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.5; text-align:left; }
+#paste-dialog textarea { width:100%; min-height:220px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; }
+dialog.wide-dialog { width:min(720px, 94vw); }

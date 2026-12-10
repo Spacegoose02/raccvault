@@ -487,6 +487,48 @@ $('#share-form').addEventListener('submit', async (e) => {
   } catch (err) { report(err); }
 });
 
+// ---------- paste text ----------
+function openPaste(text = '') {
+  const f = $('#paste-form');
+  f.reset(); f.hidden = false; $('#paste-done').hidden = true;
+  f.text.value = text;
+  $('#paste-dialog').showModal();
+  if (text) f.name.focus(); else f.text.focus();
+}
+$('#new-paste').addEventListener('click', () => openPaste());
+$('#paste-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const r = await api('POST', '/api/pastes', {
+      text: f.text.value, name: f.name.value.trim(),
+      expires_in_hours: Number(f.expires_in_hours.value), password: f.password.value,
+      max_downloads: Number(f.max_downloads.value), keep: f.keep.checked,
+    });
+    const url = r.url || `${baseURL()}${r.path}`;
+    $('#paste-url').textContent = url; $('#paste-open').href = url;
+    const views = Number(f.max_downloads.value);
+    $('#paste-done-note').textContent = `Saved as Pastes/${r.file.name}. Copied to your clipboard.` +
+      (views === 1 ? ' Opening it yourself uses up the one view.' : '');
+    f.hidden = true; $('#paste-done').hidden = false;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    if (!$('#files-view').hidden) loadFiles();
+  } catch (err) { report(err); }
+});
+$('#paste-copy').addEventListener('click', (e) => copy($('#paste-url').textContent, e.target));
+// Pasting plain text on the Files page (outside a text box) offers to make a link.
+document.addEventListener('paste', (e) => {
+  if ($('#files-view').hidden || document.querySelector('dialog[open]')) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  const cd = e.clipboardData;
+  if (!cd || [...(cd.items || [])].some((i) => i.kind === 'file')) return;
+  const text = cd.getData('text/plain');
+  if (!text || !text.trim()) return;
+  e.preventDefault();
+  openPaste(text);
+});
+
 // ---------- previews ----------
 async function openPreview(f) {
   const url = `/api/files/${f.id}/preview`;

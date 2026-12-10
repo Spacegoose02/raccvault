@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -69,15 +70,22 @@ func (a *App) readShareOptions(w http.ResponseWriter, r *http.Request, sh *Share
 		sh.MaxDownloads = &body.MaxDownloads
 	}
 	if body.Password != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
-		if err != nil {
-			httpError(w, http.StatusBadRequest, "password too long")
+		if err := setSharePassword(sh, body.Password); err != nil {
+			httpError(w, http.StatusBadRequest, err.Error())
 			return false
 		}
-		sh.PasswordHash = string(hash)
-		sh.HasPassword = true
 	}
 	return true
+}
+
+func setSharePassword(sh *Share, pw string) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("password too long")
+	}
+	sh.PasswordHash = string(hash)
+	sh.HasPassword = true
+	return nil
 }
 
 // shareOwner is whoever owns the shared item; for library links (no owner
@@ -144,6 +152,9 @@ type sharePage struct {
 	Unavailable string
 	Remaining   int64
 	CanPreview  bool
+	Text        string // short text files, shown inline
+	Revealed    bool   // a limited text link was just used up by viewing it
+	CanReveal   bool   // limited text link: offer "Show text"
 	libDir      string // library folder shares: the folder on disk
 }
 
@@ -278,6 +289,13 @@ func (a *App) handleSharePage(w http.ResponseWriter, r *http.Request) {
 		p.Files = files
 		for _, f := range files {
 			p.TotalSize += f.Size
+		}
+	}
+	if p.File != nil && !p.Locked {
+		if p.CanPreview {
+			p.Text = a.pasteText(p.File)
+		} else {
+			p.CanReveal = p.File.Preview == "text" && p.File.Size <= maxInlineBytes && p.File.Size > 0
 		}
 	}
 	a.render(w, "share.html", p)
