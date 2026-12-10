@@ -18,6 +18,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
 - **Installable phone app** (PWA): add RaccVault to your home screen; on Android, share photos and files into it from any app
 - **Light and dark themes**: follows your device, or pick one under Account
+- **Share with people on your server**: share a file or folder with another RaccVault user. It shows up under their Shared with me tab; folders can be view-only or "can upload" (uploads count against the owner's storage)
 - **Paste text to get a link**: paste notes, a config or a log (or just press Ctrl+V on the Files page) and get a share link that shows the text with a copy button. Expiry, password and burn-after-reading work as for any link; bots that preview links can't use up a one-time view
 - **Share links** for files *or whole folders*: expiry (1h / 1d / 7d / 30d / never), optional password, optional download limit (1 = burn after reading). Folder links list every file and offer a one-click **.zip** built on the fly
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages

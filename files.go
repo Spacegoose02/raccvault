@@ -97,6 +97,10 @@ func (a *App) handleBrowse(w http.ResponseWriter, r *http.Request, u *User) {
 		serverError(w, err)
 		return
 	}
+	if err := a.store.attachPeopleTo(files, folders); err != nil {
+		serverError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"breadcrumbs": crumbs, "folders": folders, "files": files})
 }
 

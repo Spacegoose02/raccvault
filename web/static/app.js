@@ -89,7 +89,7 @@ async function init() {
 
 function route() {
   const [view, arg, ...rest] = location.hash.slice(1).split('/');
-  let v = ['files', 'library', 'shares', 'requests', 'trash', 'admin', 'account'].includes(view) ? view : 'files';
+  let v = ['files', 'library', 'withme', 'shares', 'requests', 'trash', 'admin', 'account'].includes(view) ? view : 'files';
   if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
@@ -99,6 +99,7 @@ function route() {
     currentFolder = folder; loadFiles();
   }
   if (v === 'shares') loadShares();
+  if (v === 'withme') window.RVPeople.show(arg || '');
   if (v === 'account') loadAccount();
   if (v === 'library') window.RVLibrary.show(arg, rest.map(decodeURIComponent).join('/'));
   if (v === 'requests') loadRequests();
@@ -316,6 +317,10 @@ $$('#files th.sortable').forEach((th) => th.addEventListener('click', () => {
   loadFiles();
 }));
 
+function peopleLine(people) {
+  return people && people.length ? el('div', { class: 'via muted' }, `👥 shared with ${people.join(', ')}`) : null;
+}
+
 function sharesBlock(shares) {
   const box = el('div', { class: 'shares' });
   for (const sh of shares) box.append(shareRow(sh));
@@ -330,7 +335,7 @@ function folderRow(d, searching) {
   return el('tr', {},
     el('td', { class: 'name' },
       el('a', { href: `#files/${d.id}`, class: 'folder-link', onclick: () => clearSearch(false) }, '📁 ', d.name),
-      searching ? locationLine(d.parent_id, d.path) : null, sharesBlock(d.shares)),
+      searching ? locationLine(d.parent_id, d.path) : null, peopleLine(d.people), sharesBlock(d.shares)),
     el('td', {}, '—'), el('td', {}, fmtTime(d.created_at)), el('td', {}, ''),
     menu(
       el('button', { class: 'small', onclick: () => openShare('folders', d.id, d.name) }, 'Share'),
@@ -357,7 +362,7 @@ function fileRow(f, searching) {
   const via = f.request_id ? el('div', { class: 'via muted' }, `received via request${f.uploader ? ` from ${f.uploader}` : ''}`) : null;
   return el('tr', {},
     el('td', { class: 'name' }, el('div', { class: 'file-line' }, thumb, el('div', {}, el('div', {}, name, badges), via,
-      searching ? locationLine(f.folder_id, f.path) : null, sharesBlock(f.shares)))),
+      searching ? locationLine(f.folder_id, f.path) : null, peopleLine(f.people), sharesBlock(f.shares)))),
     el('td', { class: 'nowrap' }, humanSize(f.size)),
     el('td', {}, fmtTime(f.created_at)),
     el('td', {}, fmtTime(f.expires_at)),
@@ -473,7 +478,9 @@ let sharing = null;
 function openShare(kind, id, name, opts = {}) {
   sharing = { kind, id, ...opts };
   $('#share-target').textContent = kind === 'folders' ? `📁 ${name} (with everything inside)` : name;
-  $('#share-form').reset(); $('#share-dialog').showModal();
+  $('#share-form').reset();
+  window.RVPeople && RVPeople.open(sharing);
+  $('#share-dialog').showModal();
 }
 $('#share-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -534,11 +541,11 @@ document.addEventListener('paste', (e) => {
 });
 
 // ---------- previews ----------
-async function openPreview(f) {
-  const url = `/api/files/${f.id}/preview`;
+async function openPreview(f, base = '/api/files') {
+  const url = `${base}/${f.id}/preview`;
   if (f.preview === 'pdf') { window.open(url, '_blank', 'noopener'); return; }
   $('#preview-name').textContent = f.name;
-  $('#preview-download').href = `/api/files/${f.id}/download`;
+  $('#preview-download').href = `${base}/${f.id}/download`;
   const body = $('#preview-body'); body.replaceChildren();
   if (f.preview === 'image') body.append(el('img', { src: url, alt: f.name }));
   if (f.preview === 'video') body.append(el('video', { src: url, controls: true, autoplay: true }));
@@ -746,5 +753,5 @@ $('#empty-trash').addEventListener('click', async () => {
 
 init();
 
-window.RV = { api, el, $, $$, humanSize, fmtTime, report, copy, menu, folderOptions, openShare, sharesBlock, baseURL, nowSec };
+window.RV = { api, el, $, $$, humanSize, fmtTime, report, copy, menu, folderOptions, openShare, sharesBlock, baseURL, nowSec, openPreview };
 window.RV.sorting = () => sorting;

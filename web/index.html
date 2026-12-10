@@ -21,6 +21,7 @@
   <nav id="nav" hidden>
     <button class="tab" data-view="files">Files</button>
     <button class="tab" data-view="library" id="library-tab" hidden>Library</button>
+    <button class="tab" data-view="withme">Shared with me</button>
     <button class="tab" data-view="shares">My shares</button>
     <button class="tab" data-view="requests">Requests</button>
     <button class="tab" data-view="trash">Trash</button>
@@ -96,6 +97,25 @@
       <p id="lib-truncated" class="muted small" hidden>This folder has a lot in it; only the first 5,000 items are shown.</p>
       <table id="lib">
         <thead><tr><th class="sortable" data-sort="name">Name</th><th class="sortable" data-sort="size">Size</th><th class="sortable" data-sort="added">Modified</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="withme-view" class="view" hidden>
+    <div class="card">
+      <div class="toolbar">
+        <nav id="withme-crumbs" class="crumbs"></nav>
+        <div class="toolbar-actions">
+          <a class="button secondary" id="withme-zip" hidden>Download folder (.zip)</a>
+          <label class="button" id="withme-upload" hidden>Upload<input id="withme-input" type="file" multiple hidden></label>
+        </div>
+      </div>
+      <p class="muted" id="withme-note"></p>
+      <div id="withme-uploads"></div>
+      <p id="withme-empty" class="muted center" hidden>Nothing has been shared with you yet. When someone shares a file or folder with your account, it shows up here.</p>
+      <table id="withme">
+        <thead><tr><th>Name</th><th>Size</th><th>From</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -503,8 +523,20 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
 
 <dialog id="share-dialog">
   <form id="share-form" method="dialog">
-    <h2>Create share link</h2>
+    <h2>Share</h2>
     <p class="muted" id="share-target"></p>
+    <div id="people-box">
+      <h3>People on this server</h3>
+      <div class="people-add">
+        <input id="people-name" list="people-list" placeholder="Username" autocomplete="off">
+        <label class="check inline" id="people-edit-row"><input type="checkbox" id="people-edit"> can upload</label>
+        <button type="button" id="people-add" class="secondary">Add</button>
+      </div>
+      <datalist id="people-list"></datalist>
+      <p class="error small" id="people-error"></p>
+      <ul id="people-current" class="people"></ul>
+      <h3>Or anyone with a link</h3>
+    </div>
     <label>Link expires after
       <select name="expires_in_hours">
         <option value="1">1 hour</option>
@@ -655,5 +687,6 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
 <script src="/static/rvcrypto.js"></script>
 <script src="/static/encryption.js"></script>
 <script src="/static/pwa.js"></script>
+<script src="/static/peers.js"></script>
 </body>
 </html>

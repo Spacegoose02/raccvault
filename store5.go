@@ -128,4 +128,4 @@ func init() { migrations = append(migrations, migrationV6) }
 
 // Later schema versions are defined next to their features; they are
 // registered here so the order never depends on file names.
-func init() { migrations = append(migrations, migrationV7, migrationV8) }
+func init() { migrations = append(migrations, migrationV7, migrationV8, migrationV9) }

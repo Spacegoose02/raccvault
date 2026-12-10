@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"strings"
 )
@@ -58,6 +59,9 @@ func (s *Store) attachShares(files []*File, folders []*Folder) error {
 	shares, err := s.queryShares(`SELECT `+shareCols+` FROM shares sh
 		WHERE sh.file_id IN (`+marks+`) OR sh.folder_id IN (`+marks+`) ORDER BY sh.created_at`, append(args, args...)...)
 	if err != nil {
+		return err
+	}
+	if err := s.attachPeople(byFile, byFolder, marks, args); err != nil {
 		return err
 	}
 	for _, sh := range shares {
@@ -174,4 +178,44 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"query": text, "folders": folders, "files": files, "truncated": more})
+}
+
+// attachPeople fills in who each item is shared with.
+func (s *Store) attachPeople(byFile map[string]*File, byFolder map[string]*Folder, marks string, args []any) error {
+	rows, err := s.db.Query(`SELECT p.file_id, p.folder_id, u.username FROM user_shares p JOIN users u ON u.id=p.recipient_id
+		WHERE p.file_id IN (`+marks+`) OR p.folder_id IN (`+marks+`) ORDER BY u.username`, append(args, args...)...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var file, folder sql.NullString
+		var name string
+		if err := rows.Scan(&file, &folder, &name); err != nil {
+			return err
+		}
+		if f := byFile[file.String]; file.Valid && f != nil {
+			f.People = append(f.People, name)
+		} else if d := byFolder[folder.String]; folder.Valid && d != nil {
+			d.People = append(d.People, name)
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Store) attachPeopleTo(files []*File, folders []*Folder) error {
+	if len(files)+len(folders) == 0 {
+		return nil
+	}
+	byFile, byFolder := map[string]*File{}, map[string]*Folder{}
+	var args []any
+	for _, f := range files {
+		byFile[f.ID] = f
+		args = append(args, f.ID)
+	}
+	for _, d := range folders {
+		byFolder[d.ID] = d
+		args = append(args, d.ID)
+	}
+	return s.attachPeople(byFile, byFolder, strings.TrimSuffix(strings.Repeat("?,", len(args)), ","), args)
 }

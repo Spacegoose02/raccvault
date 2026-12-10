@@ -189,3 +189,10 @@ dialog.wide-dialog { width:min(720px, 94vw); }
 /* encryption */
 .enc-note { background:rgba(108,192,112,.1); border:1px solid rgba(108,192,112,.35); border-radius:8px; padding:10px 12px; font-size:14px; margin:10px 0; }
 .enc-name { word-break:break-word; }
+/* people */
+.people-add { display:flex; gap:8px; align-items:center; }
+.people-add input { flex:1; min-width:0; }
+.check.inline { display:inline-flex; margin:0; white-space:nowrap; }
+ul.people { list-style:none; padding:0; margin:4px 0 8px; }
+ul.people li { display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid var(--border); font-size:14px; }
+#people-box h3 { font-size:14px; margin:12px 0 6px; }

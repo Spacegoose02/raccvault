@@ -8,6 +8,7 @@
 - **Backups**: under Admin, Backup. Scheduled incremental backups to a folder such as `/backups` (keeps the newest N), a one-click Download backup (.tar), and an integrity check that re-reads every stored file against its SHA-256 and checks the database. Admins get an alert if anything is damaged. `raccvault verify-backup` and `raccvault restore` bring a backup back.
 - **Two-factor sign-in** with any authenticator app, plus 10 single-use recovery codes. Admins can reset it for someone who lost their phone.
 - **API tokens** (Account page): full or read-only, optional expiry. Send as `Authorization: Bearer rv_…`; no browser session needed.
+- **Share with people**: the Share dialog now has a People section. Pick another user on the server; they see the item under a new **Shared with me** tab, can browse, preview, download and zip it, and for folders marked "can upload", add files (stored as the owner's). Owners see "shared with …" on the item and can remove people at any time; recipients can remove things they no longer want to see.
 - **Light theme**: RaccVault follows your device's light or dark setting, or pick one under Account. Share and request pages follow it too.
 - **Installable app**: add RaccVault to your phone's home screen (Install button under Account on Android and desktop Chrome/Edge; Add to Home Screen on iPhone). On Android the installed app appears in the share sheet, so you can send photos and files to RaccVault from any app and pick the folder.
 - **End-to-end encrypted request links**: set up a key under Account (protected by a passphrase only you know), then tick "Encrypt in the uploader's browser" on a request link. Uploaders' browsers encrypt files and names before sending; you decrypt in your browser. The server only stores ciphertext and refuses plain uploads to such links.
@@ -23,7 +24,7 @@
 
 ### Under the hood
 - A test suite (`go test ./...`, 99 tests that drive the real HTTP API and the sync engine) and a CI workflow.
-- Database schema v8 (alert preferences, API tokens, library shares, two-factor, encryption keys). Upgrades run automatically on first start; take a backup first.
+- Database schema v9 (alert preferences, API tokens, library shares, two-factor, encryption keys, sharing with people). Upgrades run automatically on first start; take a backup first.
 
 ## v1.0.0 (2026-12-08)
 

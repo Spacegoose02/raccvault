@@ -396,6 +396,7 @@ type File struct {
 	Thumb     int      `json:"thumb"`
 	Path      string   `json:"path,omitempty"` // relative path inside a shared folder
 	Shares    []*Share `json:"shares"`
+	People    []string `json:"people,omitempty"` // users it's shared with
 	unchanged bool     // set by commitFile when an upload matched the existing content
 	diskPath  string   // library files: served straight from this path
 }
@@ -527,6 +528,7 @@ type Folder struct {
 	DeletedAt *int64   `json:"deleted_at,omitempty"`
 	Path      string   `json:"path,omitempty"` // containing folder path, in search results
 	Shares    []*Share `json:"shares"`
+	People    []string `json:"people,omitempty"` // users it's shared with
 }
 
 const folderCols = `d.id, d.owner_id, d.parent_id, d.name, d.created_at, d.deleted_at`
