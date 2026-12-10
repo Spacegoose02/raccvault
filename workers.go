@@ -182,8 +182,12 @@ func (a *App) runThumbs(ctx context.Context) {
 		}
 		for _, p := range batch {
 			state := 2 // no thumbnail
-			if thumbable(p.Name, p.Mime) {
-				if err := a.makeThumb(p.SHA); err == nil {
+			if kind := a.thumbKind(p.Name, p.Mime); kind != "" {
+				make := a.makeThumb
+				if kind != "image" {
+					make = func(sha string) error { return a.makeToolThumb(kind, sha) }
+				}
+				if err := make(p.SHA); err == nil {
 					state = 1
 				} else {
 					log.Printf("thumbnail %s: %v", p.Name, err)
@@ -199,7 +203,12 @@ func (a *App) makeThumb(sha string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return nil // shared with a duplicate upload
 	}
-	f, err := os.Open(a.blobPath(sha))
+	return scaleToThumb(a.blobPath(sha), dst)
+}
+
+// scaleToThumb decodes an image file and writes a thumbSize JPEG.
+func scaleToThumb(srcPath, dst string) error {
+	f, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}

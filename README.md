@@ -31,7 +31,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Activity log** of sign-ins, uploads, downloads, shares, deletes and settings changes, with filters
 - **File versions**: uploading a file with the same name in the same folder keeps the old one as a version you can download or restore. Share links keep working and serve the newest version
 - **Deduplication**: identical files are stored once on disk
-- **Thumbnails** for images in the file list
+- **Thumbnails** for images, videos (a frame from a few seconds in) and PDFs (the first page). Video and PDF thumbnails use ffmpeg and pdftoppm, which the Docker image includes; the `slim` build target leaves them out
 - **Malware scanning** with ClamAV (optional): infected files are blocked or deleted
 - Optional auto-delete of a file after a set time, and a background cleanup worker
 - Login, share-password and request-upload rate limiting

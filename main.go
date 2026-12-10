@@ -120,6 +120,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
+	logThumbTools(app.tools)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

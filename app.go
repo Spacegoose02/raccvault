@@ -30,6 +30,7 @@ type App struct {
 	oidc     oidcCache
 	work     chan struct{} // wakes background workers (scans, thumbnails)
 	mail     notifier
+	tools    thumbTools
 	maint    maintJob
 	jobs     sync.WaitGroup
 	jobCtx   context.Context
@@ -69,6 +70,8 @@ func newApp(cfg Config, store *Store) (*App, error) {
 		return nil, err
 	}
 	a.loadMaint()
+	a.tools = findThumbTools()
+	a.retryThumbs()
 	return a, nil
 }
 
