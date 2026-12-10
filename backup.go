@@ -32,10 +32,11 @@ import (
 // kept snapshot needs are removed. "raccvault restore" puts one back.
 
 type BackupSettings struct {
-	Dir           string `json:"dir"`            // absolute path; empty = scheduled backups off
-	IntervalHours int    `json:"interval_hours"` // 0 = only when started by hand
-	Keep          int    `json:"keep"`           // snapshots to keep (min 1)
-	CheckDays     int    `json:"check_days"`     // integrity check every N days; 0 = off
+	Dir           string     `json:"dir"`            // absolute path; empty = scheduled backups off
+	IntervalHours int        `json:"interval_hours"` // 0 = only when started by hand
+	Keep          int        `json:"keep"`           // snapshots to keep (min 1)
+	CheckDays     int        `json:"check_days"`     // integrity check every N days; 0 = off
+	S3            S3Settings `json:"s3"`             // offsite copy
 }
 
 type manifestBlob struct {
@@ -170,6 +171,8 @@ type BackupResult struct {
 	Reused     int      `json:"reused"`
 	Pruned     int      `json:"pruned"`
 	Problems   []string `json:"problems"`
+	Target     string   `json:"target,omitempty"`    // "s3" for offsite backups
+	Snapshots  []string `json:"snapshots,omitempty"` // S3: what's in the bucket now
 }
 
 // backupToDir runs one incremental backup into dir.
@@ -371,6 +374,8 @@ type maintJob struct {
 	LastCheck  *CheckResult  `json:"last_check"`
 	LastBack   *BackupResult `json:"last_backup"`
 	LastBackAt int64         `json:"last_backup_at"`
+	LastS3     *BackupResult `json:"last_s3"`
+	LastS3At   int64         `json:"last_s3_at"`
 	LastError  string        `json:"last_error"`
 }
 
@@ -422,13 +427,35 @@ func (a *App) runJob(kind string) {
 		}
 	case "backup":
 		b := a.settings().Backup
-		if b.Dir == "" {
-			err = errors.New("no backup folder set")
+		if b.Dir == "" && !b.S3.Enabled {
+			err = errors.New("no backup folder or S3 storage set")
 			break
 		}
-		var res *BackupResult
-		res, err = a.backupToDir(ctx, b.Dir, b.Keep, progress)
-		if err == nil {
+		if b.S3.Enabled {
+			res, s3err := a.backupToS3(ctx, b.S3, progress)
+			if s3err == nil {
+				j.mu.Lock()
+				j.LastS3, j.LastS3At = res, now()
+				j.mu.Unlock()
+				a.store.setSetting("maint_last_s3", mustJSON(map[string]any{"at": now(), "result": res}))
+				detail := fmt.Sprintf("S3: %d new files (%s), %d unchanged", res.Copied, humanSize(res.CopiedSize), res.Reused)
+				if len(res.Problems) > 0 {
+					detail += ", " + plural(len(res.Problems), "problem", "problems")
+					a.alertIntegrity(res.Problems)
+				}
+				a.auditAs(nil, 0, "", "backup.done", res.Snapshot, detail)
+			} else {
+				err = fmt.Errorf("S3 backup: %w", s3err)
+			}
+			if b.Dir == "" {
+				break
+			}
+		}
+		res, derr := a.backupToDir(ctx, b.Dir, b.Keep, progress)
+		if derr != nil {
+			err = errors.Join(err, derr)
+		}
+		if derr == nil {
 			j.mu.Lock()
 			j.LastBack, j.LastBackAt = res, now()
 			j.mu.Unlock()
@@ -480,6 +507,15 @@ func (a *App) loadMaint() {
 			a.maint.LastBack, a.maint.LastBackAt = v.Result, v.At
 		}
 	}
+	if raw, _ := a.store.getSetting("maint_last_s3"); raw != "" {
+		var v struct {
+			At     int64         `json:"at"`
+			Result *BackupResult `json:"result"`
+		}
+		if json.Unmarshal([]byte(raw), &v) == nil {
+			a.maint.LastS3, a.maint.LastS3At = v.Result, v.At
+		}
+	}
 }
 
 // maintenanceLoop starts scheduled backups and checks when they're due.
@@ -495,11 +531,14 @@ func (a *App) maintenanceLoop(ctx context.Context) {
 		b := a.settings().Backup
 		a.maint.mu.Lock()
 		lastBack, lastCheck := a.maint.LastBackAt, int64(0)
+		if b.Dir == "" {
+			lastBack = a.maint.LastS3At
+		}
 		if a.maint.LastCheck != nil {
 			lastCheck = a.maint.LastCheck.At
 		}
 		a.maint.mu.Unlock()
-		if b.Dir != "" && b.IntervalHours > 0 && now()-lastBack >= int64(b.IntervalHours)*3600 {
+		if (b.Dir != "" || b.S3.Enabled) && b.IntervalHours > 0 && now()-lastBack >= int64(b.IntervalHours)*3600 {
 			a.startJob("backup")
 		} else if b.CheckDays > 0 && now()-lastCheck >= int64(b.CheckDays)*86400 {
 			a.startJob("check")
@@ -524,7 +563,9 @@ func (a *App) handleMaintStatus(w http.ResponseWriter, r *http.Request, u *User)
 			snaps = append(snaps, entry)
 		}
 	}
+	b.S3.HasSecret, b.S3.SecretKey = b.S3.SecretKey != "", ""
 	writeJSON(w, http.StatusOK, map[string]any{"running": j.Running, "done": j.Done, "total": j.Total,
+		"last_s3": j.LastS3, "last_s3_at": j.LastS3At,
 		"last_check": j.LastCheck, "last_backup": j.LastBack, "last_backup_at": j.LastBackAt, "last_error": j.LastError,
 		"snapshots": snaps, "settings": b})
 }
@@ -535,8 +576,8 @@ func (a *App) handleMaintStart(w http.ResponseWriter, r *http.Request, u *User) 
 		http.NotFound(w, r)
 		return
 	}
-	if kind == "backup" && a.settings().Backup.Dir == "" {
-		httpError(w, http.StatusBadRequest, "set a backup folder first, or use Download backup")
+	if b := a.settings().Backup; kind == "backup" && b.Dir == "" && !b.S3.Enabled {
+		httpError(w, http.StatusBadRequest, "set a backup folder or S3 storage first, or use Download backup")
 		return
 	}
 	if !a.startJob(kind) {

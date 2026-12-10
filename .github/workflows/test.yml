@@ -17,3 +17,10 @@ jobs:
         with:
           node-version: 22
       - run: node tools/rvcrypto_test.js
+      - name: S3 backup test against moto
+        run: |
+          python3 -m venv /tmp/moto && /tmp/moto/bin/pip install -q "moto[server]"
+          /tmp/moto/bin/moto_server -p 5055 &
+          sleep 3
+          /tmp/moto/bin/python -c "import boto3; boto3.client('s3', endpoint_url='http://127.0.0.1:5055', aws_access_key_id='test', aws_secret_access_key='test', region_name='us-east-1').create_bucket(Bucket='rv-backups')"
+          RACCVAULT_TEST_S3=http://127.0.0.1:5055 go test -run 'S3Backup' ./...

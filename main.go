@@ -154,6 +154,7 @@ func restoreCmd(cmd string, args []string) {
 	snapshot := fs.String("snapshot", "", "snapshot name in a backup folder (default: newest)")
 	data := fs.String("data", env("DATA_DIR", "/data"), "RaccVault data folder to restore into")
 	force := fs.Bool("force", false, "replace an existing database (it's kept as raccvault.db.before-restore)")
+	fromS3 := fs.Bool("s3", false, "restore from S3-compatible storage, configured with S3_* environment variables")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, "raccvault %s -from <backup folder or .tar> [-snapshot name] [-data /data] [-force]\n\n"+
 			"verify-backup checks every stored file against its SHA-256 without changing anything.\n"+
@@ -161,6 +162,28 @@ func restoreCmd(cmd string, args []string) {
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
+	if *fromS3 {
+		cfg, err := s3FromEnv()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(2)
+		}
+		staging, err := os.MkdirTemp(filepath.Dir(filepath.Clean(*data)), "raccvault-s3-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		snap, err := downloadS3Backup(context.Background(), cfg, *snapshot, staging, os.Stdout)
+		if err == nil {
+			err = restoreBackup(staging, snap, *data, cmd == "verify-backup", *force, os.Stdout)
+		}
+		os.RemoveAll(staging)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *from == "" {
 		fs.Usage()
 		os.Exit(2)

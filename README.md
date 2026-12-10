@@ -11,7 +11,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Uploads** that are chunked and resumable: drag and drop, paste a copied photo or screenshot with Ctrl+V / ⌘V, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
 - **Folders** with breadcrumbs, rename and move, **search** across all folders, and sortable columns (name, size, date)
 - **Library**: browse, preview, download and share folders that already live on the server, such as Unraid user shares, without copying them in. Mounted read-only; admins choose which folders appear and who can open them
-- **Backups with an integrity check**: scheduled, incremental backups to a folder (only changed files are copied, the last N kept), a one-click downloadable backup, and a check that re-reads every stored file against its SHA-256. Admins are alerted if anything is damaged
+- **Backups with an integrity check**: scheduled, incremental backups to a folder and/or offsite to S3-compatible storage (Backblaze B2, Wasabi, AWS, R2, MinIO) (only changed files are copied, the last N kept), a one-click downloadable backup, and a check that re-reads every stored file against its SHA-256. Admins are alerted if anything is damaged
 - **Two-factor sign-in** with any authenticator app, plus single-use recovery codes. Admins can reset it for someone who lost their phone
 - **WebDAV**: mount your files as a network drive in Windows Explorer, macOS Finder, Linux file managers, phone file apps or rclone (`/dav/`, sign in with an API token)
 - **API tokens** for scripts and the sync app, full or read-only, with expiry
@@ -132,6 +132,7 @@ Things to know:
 Under **Admin, Backup**:
 
 - **Back up now / on a schedule** into a folder you map into the container, such as `/backups`. Put it on a different disk from appdata (another array share, an Unassigned Device, or a NAS mount). Each backup is a consistent copy of the database plus any stored files not already in the backup folder, so after the first one they are quick. RaccVault keeps the newest N and removes files no kept backup needs.
+- **Offsite copy to S3-compatible storage** (Backblaze B2, Wasabi, AWS S3, Cloudflare R2, MinIO…): tick it under Schedule and fill in endpoint, bucket and keys. It runs with each backup, uploads only new files, checks each file against its SHA-256 before sending, and keeps its own number of snapshots. Use a key limited to that bucket; turn on the bucket's versioning or object lock for ransomware protection.
 - **Download backup** gives you the same thing as a single `.tar` file.
 - **Integrity check** re-reads every stored file and compares it with its SHA-256, and runs SQLite's own check on the database. It can run on a schedule (weekly by default). Admins get an email alert (Security alerts) if something is missing or damaged, naming the affected files.
 
@@ -148,6 +149,9 @@ docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.0.0 verif
 docker run --rm -v /mnt/user/appdata/raccvault:/data -v /mnt/user/backups/raccvault:/backups:ro \
   raccvault:1.0.0 restore -from /backups -force
 # or restore a downloaded .tar, or pick an older snapshot with -snapshot <name>
+# or restore straight from S3 (S3_REGION, S3_PREFIX and S3_PATH_STYLE=1 if you use them)
+docker run --rm -v /mnt/user/appdata/raccvault:/data -e S3_ENDPOINT=https://s3.us-west-004.backblazeb2.com \
+  -e S3_BUCKET=my-backups -e S3_ACCESS_KEY=... -e S3_SECRET_KEY=... raccvault:1.0.0 restore -s3 -force
 ```
 
 Restoring verifies every file before it writes anything, and stops if the backup itself is damaged.

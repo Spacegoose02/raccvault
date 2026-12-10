@@ -158,16 +158,22 @@ window.RVAdmin = (function () {
     const b = d.settings, lb = d.last_backup, running = d.running;
     const st = $('#backup-status');
     if (running === 'backup') st.textContent = `Backing up… ${d.done} of ${d.total} files`;
-    else if (!b.dir) st.textContent = 'No backup folder yet. Set one under Schedule, or use Download backup for a one-off copy.';
+    else if (!b.dir && !(b.s3 && b.s3.enabled)) st.textContent = 'No backup folder yet. Set one under Schedule, or use Download backup for a one-off copy.';
+    else if (!b.dir) st.textContent = 'Backups go to S3 only.';
     else if (lb) st.textContent = `Last backup ${fmtTime(d.last_backup_at)}: ${lb.copied} new ${lb.copied === 1 ? 'file' : 'files'} (${humanSize(lb.copied_bytes)}), ${lb.reused} unchanged.` +
       (b.interval_hours ? ` Next one about ${fmtTime(d.last_backup_at + b.interval_hours * 3600)}.` : '');
     else st.textContent = `Backups go to ${b.dir}. None made yet.`;
+    if (b.s3 && b.s3.enabled) {
+      const s3 = d.last_s3;
+      st.append(el('div', {}, s3 ? `Offsite (S3): last copy ${fmtTime(d.last_s3_at)}, ${s3.copied} new ${s3.copied === 1 ? 'file' : 'files'} (${humanSize(s3.copied_bytes)}), ${(s3.snapshots || []).length} kept in ${b.s3.bucket}.`
+        : `Offsite (S3): nothing sent to ${b.s3.bucket} yet.`));
+    }
     if (d.last_error) st.append(el('div', { class: 'error' }, `The last run failed: ${d.last_error}`));
     if (lb && lb.problems && lb.problems.length) st.append(el('div', { class: 'error' }, `${lb.problems.length} file(s) couldn't be backed up because the original is damaged. Run an integrity check for details.`));
     const prog = $('#backup-progress');
     prog.hidden = !running;
     prog.firstChild.style.width = d.total ? `${(d.done / d.total) * 100}%` : '5%';
-    $('#backup-run').disabled = !!running || !b.dir;
+    $('#backup-run').disabled = !!running || (!b.dir && !(b.s3 && b.s3.enabled));
     $('#check-run').disabled = !!running;
     const tbody = $('#snapshots tbody'); tbody.replaceChildren();
     for (const s of d.snapshots.slice().reverse()) {
@@ -188,6 +194,12 @@ window.RVAdmin = (function () {
     const f = $('#backup-form');
     if (document.activeElement?.form !== f) {
       f.dir.value = b.dir; f.interval_hours.value = b.interval_hours; f.keep.value = b.keep; f.check_days.value = b.check_days;
+      const s3 = b.s3 || {};
+      f.s3_enabled.checked = !!s3.enabled; f.s3_endpoint.value = s3.endpoint || ''; f.s3_region.value = s3.region || '';
+      f.s3_bucket.value = s3.bucket || ''; f.s3_access_key.value = s3.access_key || ''; f.s3_prefix.value = (s3.prefix || '').replace(/\/$/, '');
+      f.s3_secret_key.value = ''; f.s3_secret_key.placeholder = s3.has_secret ? 'Saved. Leave empty to keep it' : '';
+      f.s3_keep.value = s3.keep || 7; f.s3_path_style.checked = !!s3.path_style;
+      $('#s3-fields').hidden = !s3.enabled;
     }
     if (running) backupTimer = setTimeout(loadBackup, 1000);
   }
@@ -196,6 +208,7 @@ window.RVAdmin = (function () {
     loadBackup();
   }
   $('#backup-run').addEventListener('click', () => startMaint('backup'));
+  $('#backup-form').s3_enabled.addEventListener('change', (e) => { $('#s3-fields').hidden = !e.target.checked; });
   $('#check-run').addEventListener('click', () => startMaint('check'));
   $('#backup-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -203,7 +216,10 @@ window.RVAdmin = (function () {
     try {
       const d = await api('GET', '/api/admin/settings');
       await api('PUT', '/api/admin/settings', { ...d.settings, backup: { dir: f.dir.value.trim(),
-        interval_hours: Number(f.interval_hours.value || 0), keep: Number(f.keep.value || 7), check_days: Number(f.check_days.value || 0) } });
+        interval_hours: Number(f.interval_hours.value || 0), keep: Number(f.keep.value || 7), check_days: Number(f.check_days.value || 0),
+        s3: { enabled: f.s3_enabled.checked, endpoint: f.s3_endpoint.value.trim(), region: f.s3_region.value.trim(), bucket: f.s3_bucket.value.trim(),
+          access_key: f.s3_access_key.value.trim(), secret_key: f.s3_secret_key.value, prefix: f.s3_prefix.value.trim(),
+          keep: Number(f.s3_keep.value || 7), path_style: f.s3_path_style.checked } } });
       out.textContent = 'Saved ✓'; out.className = 'small ok';
       loadBackup();
     } catch (err) { out.textContent = err.message; out.className = 'small error'; }

@@ -19,7 +19,8 @@ async function api(method, path, body) {
     try { msg = (await res.json()).error || msg; } catch (_) {}
     throw new Error(msg);
   }
-  return res.status === 204 ? null : res.json();
+  const text = await res.text(); // 202/204 replies have no body
+  return text ? JSON.parse(text) : null;
 }
 
 function el(tag, attrs = {}, ...children) {

@@ -243,6 +243,8 @@ func (s Settings) redacted() Settings {
 	}
 	out.SMTP.HasPassword = s.SMTP.Password != ""
 	out.SMTP.Password = ""
+	out.Backup.S3.HasSecret = s.Backup.S3.SecretKey != ""
+	out.Backup.S3.SecretKey = ""
 	return out
 }
 
@@ -297,6 +299,18 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request, u *User)
 	}
 	if err := a.validateLibraries(s.Libraries); err != nil {
 		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s3 := &s.Backup.S3; s3.SecretKey == "" && s3.AccessKey == old.Backup.S3.AccessKey && s3.Endpoint == old.Backup.S3.Endpoint {
+		s3.SecretKey = old.Backup.S3.SecretKey // left blank in the form: keep the saved one
+	}
+	s.Backup.S3.HasSecret = false
+	if err := s.Backup.S3.validate(); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Backup.S3.Enabled && s.Backup.S3.SecretKey == "" {
+		httpError(w, http.StatusBadRequest, "S3: the secret key is required")
 		return
 	}
 	if err := s.Backup.validate(a.cfg.DataDir); err != nil {
