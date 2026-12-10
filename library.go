@@ -25,8 +25,8 @@ type Library struct {
 	AllowShares bool   `json:"allow_shares"` // may people make public links into it?
 }
 
-const libListLimit = 5000   // entries shown per directory
-const libTreeLimit = 20000  // files in a shared folder / zip
+const libListLimit = 5000  // entries shown per directory
+const libTreeLimit = 20000 // files in a shared folder / zip
 
 var errOutside = errors.New("path is outside the library")
 
