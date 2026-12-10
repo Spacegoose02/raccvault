@@ -36,6 +36,13 @@ Upload, download, share links, expiry, password downloads, download limits / bur
 - File versioning
 - Malware scanning hook (ClamAV)
 
+## Phase 3.5: Everyday polish (done)
+
+- Test suite covering the HTTP API, plus CI
+- Email alerts (request uploads, share downloads, quota, malware) with per-user choices
+- "My shares" page
+- File search and sortable listings
+
 ## Phase 4: Sync apps
 
 - Windows and Linux folder sync agent

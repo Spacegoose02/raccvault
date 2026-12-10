@@ -479,7 +479,7 @@ async function uploadOne(file, folder, expiry, ui) {
 
 // ---------- my shares view ----------
 const shareStatus = {
-  active: ['working', 'ok'], expired: ['expired', 'muted'], used_up: ['download limit reached', 'muted'], trashed: ['in trash', 'bad'],
+  active: ['working', 'ok'], expired: ['expired', 'muted'], used_up: ['limit reached', 'muted'], trashed: ['in trash', 'bad'],
 };
 async function loadShares() {
   let list;

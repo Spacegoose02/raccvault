@@ -9,7 +9,9 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 ## Features
 
 - **Uploads** that are chunked and resumable: drag and drop, paste a copied photo or screenshot with Ctrl+V / ⌘V, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
-- **Folders** with breadcrumbs, rename and move
+- **Folders** with breadcrumbs, rename and move, **search** across all folders, and sortable columns (name, size, date)
+- **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
+- **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
 - **Share links** for files *or whole folders*: expiry (1h / 1d / 7d / 30d / never), optional password, optional download limit (1 = burn after reading). Folder links list every file and offer a one-click **.zip** built on the fly
 - **In-browser previews** for images, video, audio, PDF and text/code, in the app and on share pages
 - **File request links**: send someone a link and they can upload into one of your folders without an account (optional file limit and expiry)
@@ -100,6 +102,8 @@ curl -c cookies.txt -H 'X-Requested-With: raccvault' -d '{"username":"admin","pa
 curl -b cookies.txt -H 'X-Requested-With: raccvault' -F file=@movie.mkv "https://files.example.com/api/files?folder=<id>"
 ```
 
+Search with `GET /api/search?q=invoice` and sort listings with `&sort=name|size|added&order=asc|desc` (also on `/api/browse`). `GET /api/shares` lists your share links.
+
 The web UI uses the resumable protocol: `POST /api/uploads` with `{"name","size","folder_id"}`, then `PATCH /api/uploads/{id}` with an `Upload-Offset` header and the next bytes, and `HEAD` to ask the server where to resume.
 
 ## Configuration
@@ -136,11 +140,11 @@ DATA_DIR=./data ADMIN_PASSWORD=dev go run .
 ### Tests
 
 ```sh
-go test ./...          # about 12 s
+go test ./...          # about 15 s
 go test -race ./...    # slower, catches data races
 ```
 
-Each test starts its own server on a throwaway data folder and drives the real HTTP API, so tests cover uploads (chunked, resumed, multipart), deduplication, versions, folders and trash, share links (passwords, limits, expiry, folder zips), request links, admin and settings, forward-auth SSO, cleanup, and upgrading an MVP database. CI runs them on every push (`.github/workflows/test.yml`; Gitea and Forgejo Actions read that folder too).
+Each test starts its own server on a throwaway data folder and drives the real HTTP API, so tests cover uploads (chunked, resumed, multipart), deduplication, versions, folders and trash, share links (passwords, limits, expiry, folder zips), request links, admin and settings, forward-auth SSO, cleanup, email alerts (against a fake SMTP server), search, sorting, My shares, and upgrading an MVP database. CI runs them on every push (`.github/workflows/test.yml`; Gitea and Forgejo Actions read that folder too).
 
 ## Roadmap
 

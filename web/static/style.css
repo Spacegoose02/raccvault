@@ -140,8 +140,8 @@ kbd { font:12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padd
 #dropzone.pasted { border-color:var(--orange); background:rgba(204,85,0,.08); }
 
 /* ---- email, my shares, search ---- */
-.user-link { color:var(--text); font-weight:500; }
-.user-link:hover { color:var(--accent-text); }
+button.user-link { color:var(--text); font-weight:500; }
+button.user-link:hover { color:var(--accent-text); }
 .test-row { display:flex; gap:8px; align-items:center; }
 .test-row input { margin:0; flex:1; }
 .test-row button { white-space:nowrap; }
@@ -155,3 +155,6 @@ th.sorted[data-dir="asc"]::after { content:" ↑"; color:var(--orange); }
 th.sorted[data-dir="desc"]::after { content:" ↓"; color:var(--orange); }
 .result-count { margin-left:8px; font-weight:400; }
 @media (max-width:720px) { input.search { width:100%; } .toolbar-actions { flex-wrap:wrap; width:100%; } }
+#shares td.name { word-break:normal; max-width:420px; }
+#shares .share code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px; display:inline-block; vertical-align:bottom; }
+#shares td { vertical-align:middle; }

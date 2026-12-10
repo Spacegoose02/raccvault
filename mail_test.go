@@ -116,7 +116,7 @@ func (e *testEnv) withMail(t *testing.T) *fakeSMTP {
 	if err := e.app.applySettings(s); err != nil {
 		t.Fatal(err)
 	}
-	e.app.mail.delay = 30 * time.Millisecond
+	e.app.mail.delay = time.Hour // tests send with flushAlerts, so timing never matters
 	return srv
 }
 
@@ -369,5 +369,22 @@ func TestSMTPAuthOverPlaintextIsRefusedRemotely(t *testing.T) {
 		[]string{"b@example.com"}, "hi", "body")
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Errorf("starttls downgrade: %v", err)
+	}
+}
+
+func TestEmailDigestTimer(t *testing.T) {
+	e := newTestEnv(t)
+	mail := e.withMail(t)
+	e.app.mail.delay = 20 * time.Millisecond
+	c := e.adminClient()
+	setEmail(t, c, "owner@example.com", nil)
+	req := createRequest(t, c, map[string]any{"title": "Timer"})
+	e.anon().uploadVia("/r/"+req.Token+"/uploads", "a.txt", []byte("a"), "", "")
+	deadline := time.Now().Add(5 * time.Second)
+	for len(mail.sent()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(mail.sent()) != 1 {
+		t.Fatal("digest timer never sent the email")
 	}
 }

@@ -26,7 +26,7 @@ func (s *Store) listUserShares(ownerID int64) ([]*shareListing, error) {
 		LEFT JOIN files f ON f.id=sh.file_id
 		LEFT JOIN folders d ON d.id=sh.folder_id
 		WHERE COALESCE(f.owner_id, d.owner_id)=?
-		ORDER BY sh.created_at DESC`, ownerID)
+		ORDER BY sh.created_at DESC, sh.rowid DESC`, ownerID)
 	if err != nil {
 		return nil, err
 	}

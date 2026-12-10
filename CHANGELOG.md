@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Search**: a search box on the Files page finds files and folders by name across all your folders, and shows where each one lives.
+- **Sorting**: click Name, Size or Added to sort; the choice is remembered. Works on search results too.
+- **My shares**: a new tab listing every share link you've made, with status (working, expired, limit reached, in trash), downloads and expiry. Revoke from there, or clear out dead links in one go.
+- **Email alerts**: admins add an SMTP server under Admin, Settings, Email (with a "Send test email" button). Everyone picks their alerts under Account (click your name): uploads through request links, downloads of share links, storage at 90% / 100%, and malware blocked. Bursts are bundled into one email.
+- **Account dialog**: set your own email address and display name.
+
+### Fixed
+- Admins could create a user whose name differed from an existing one only by case ("Bob" next to "bob"). Sign-in ignores case, so the two clashed. That's now refused.
+
+### Under the hood
+- A test suite (`go test ./...`, 75 tests that drive the real HTTP API) and a CI workflow.
+- Database schema v4 (alert preferences). Upgrades run automatically on first start.
+
 ## v1.0.0 (2026-12-08)
 
 First tagged release of RaccVault.
