@@ -11,6 +11,7 @@ import (
 
 type userRow struct {
 	*User
+	TwoFactor  bool  `json:"two_factor"`
 	UsedBytes  int64 `json:"used_bytes"`
 	Files      int64 `json:"files"`
 	QuotaBytes int64 `json:"quota_bytes"`
@@ -29,7 +30,7 @@ func (a *App) handleListUsers(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	out := []userRow{}
 	for _, x := range users {
-		row := userRow{User: x, QuotaBytes: a.quotaBytes(x)}
+		row := userRow{User: x, QuotaBytes: a.quotaBytes(x), TwoFactor: a.store.has2FA(x.ID)}
 		if us := usage[x.ID]; us != nil {
 			row.UsedBytes, row.Files = us.Bytes, us.Files
 		}
@@ -142,6 +143,13 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) 
 	}
 	if up.Password != nil && *up.Password != "" {
 		changes = append(changes, "password reset")
+	}
+	if up.Reset2FA {
+		if err := a.store.disable2FA(t.ID); err != nil {
+			serverError(w, err)
+			return
+		}
+		changes = append(changes, "two-factor sign-in reset")
 	}
 	a.audit(r, u, "user.update", t.Username, strings.Join(changes, ", "))
 	w.WriteHeader(http.StatusNoContent)

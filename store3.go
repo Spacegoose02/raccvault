@@ -141,6 +141,7 @@ type userUpdate struct {
 	Email    *string `json:"email"`
 	Username *string `json:"username"`
 	Display  *string `json:"display_name"`
+	Reset2FA bool    `json:"reset_2fa"`
 }
 
 var errUsernameTaken = errors.New("that username is taken")

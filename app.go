@@ -101,7 +101,13 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /auth/oidc/{id}/login", a.handleOIDCLogin)
 	mux.HandleFunc("GET /auth/oidc/callback", a.handleOIDCCallback)
 	mux.HandleFunc("POST /api/login", a.handleLogin)
+	mux.HandleFunc("POST /api/login/2fa", a.handleLogin2FA)
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
+	mux.HandleFunc("GET /api/me/2fa", a.auth(a.handle2FAStatus))
+	mux.HandleFunc("POST /api/me/2fa/setup", a.auth(a.handle2FASetup))
+	mux.HandleFunc("POST /api/me/2fa/enable", a.auth(a.handle2FAEnable))
+	mux.HandleFunc("POST /api/me/2fa/disable", a.auth(a.handle2FADisable))
+	mux.HandleFunc("POST /api/me/2fa/recovery-codes", a.auth(a.handle2FARecovery))
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
 	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
 	mux.HandleFunc("GET /api/tokens", a.auth(a.handleListTokens))
@@ -409,6 +415,10 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		a.auditAs(r, 0, body.Username, "login.failed", "password", "")
 		httpError(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	if a.store.has2FA(u.ID) {
+		writeJSON(w, http.StatusOK, map[string]any{"two_factor": true, "ticket": a.issueTicket(u.ID)})
 		return
 	}
 	if err := a.startSession(w, u); err != nil {

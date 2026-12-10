@@ -36,6 +36,12 @@
       <p id="login-error" class="error"></p>
       <button type="submit">Sign in</button>
     </form>
+    <form id="code-form" hidden>
+      <p class="muted">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+      <label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric" required maxlength="12" autofocus></label>
+      <p id="code-error" class="error"></p>
+      <button type="submit">Verify</button> <button type="button" class="link" id="code-back">Back</button>
+    </form>
   </section>
 
   <section id="files-view" class="view" hidden>
@@ -156,6 +162,30 @@
     <p id="account-error" class="error"></p>
     <div class="actions"><span id="account-status" class="small"></span><button type="submit">Save</button></div>
   </form>
+    </div>
+    <div class="card narrowish" id="tfa-card">
+      <h2>Two-factor sign-in</h2>
+      <p class="muted small" id="tfa-sso" hidden>You sign in through single sign-on, so your identity provider handles the second step.</p>
+      <div id="tfa-off" hidden>
+        <p class="muted small">Ask for a code from an authenticator app (Google Authenticator, Aegis, 1Password, Bitwarden…) after your password.</p>
+        <button id="tfa-start">Turn on</button>
+      </div>
+      <div id="tfa-setup" hidden>
+        <p class="small">Scan this with your authenticator app, or type the key in by hand. Then enter the code it shows.</p>
+        <div class="tfa-qr"><img id="tfa-qr" alt="QR code for your authenticator app" width="200" height="200"><code id="tfa-secret"></code></div>
+        <form id="tfa-enable-form" class="test-row"><input name="code" placeholder="123456" autocomplete="one-time-code" inputmode="numeric" maxlength="6" required><button type="submit">Turn on</button></form>
+        <p id="tfa-error" class="error"></p>
+      </div>
+      <div id="tfa-codes" hidden>
+        <p class="small"><strong>Save these recovery codes.</strong> Each one gets you in once if you lose your phone. They won't be shown again.</p>
+        <pre id="tfa-code-list" class="codes"></pre>
+        <button class="secondary" id="tfa-copy-codes">Copy codes</button>
+      </div>
+      <div id="tfa-on" hidden>
+        <p class="small"><span class="badge ok">on</span> Signing in with your password also asks for a code. <span class="muted" id="tfa-left"></span></p>
+        <button class="secondary" id="tfa-new-codes">New recovery codes</button>
+        <button class="danger" id="tfa-disable">Turn off</button>
+      </div>
     </div>
     <div class="card narrowish">
       <div class="toolbar"><h2>API tokens</h2><button id="new-token" class="secondary">New token</button></div>
@@ -368,6 +398,7 @@
     <label id="user-password-label">Password (leave empty for SSO only) <input name="password" type="password" autocomplete="new-password" minlength="8"></label>
     <label>Storage quota, MB <input name="quota_mb" type="number" min="0" placeholder="site default"></label>
     <label class="check"><input type="checkbox" name="is_admin"> Admin (can manage users and settings)</label>
+    <p id="user-2fa" class="small" hidden>Two-factor sign-in is on. <button type="button" class="link" id="user-reset-2fa">Reset it</button> if they lost their phone and recovery codes.</p>
     <div class="actions">
       <button type="button" class="secondary" data-close>Cancel</button>
       <button type="submit">Save</button>

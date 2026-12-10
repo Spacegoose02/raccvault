@@ -125,3 +125,7 @@ CREATE INDEX idx_shares_owner ON shares(owner_id);
 `
 
 func init() { migrations = append(migrations, migrationV6) }
+
+// Later schema versions are defined next to their features; they are
+// registered here so the order never depends on file names.
+func init() { migrations = append(migrations, migrationV7) }

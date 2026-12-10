@@ -67,7 +67,7 @@ async function showLogin() {
   for (const p of opts.providers) {
     box.append(el('a', { class: 'button sso', href: `/auth/oidc/${encodeURIComponent(p.id)}/login` }, `Sign in with ${p.name}`));
   }
-  $('#login-form').hidden = !opts.password_login;
+  $('#login-form').hidden = !opts.password_login; $('#code-form').hidden = true;
   $('#sso-divider').hidden = !(opts.password_login && opts.providers.length);
 }
 
@@ -120,12 +120,32 @@ window.addEventListener('hashchange', route);
 $$('.tab').forEach((t) => t.addEventListener('click', () => { location.hash = t.dataset.view; }));
 const openFolder = (id) => { location.hash = id ? `files/${id}` : 'files'; };
 
+let loginTicket = '';
+$('#code-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#code-error').textContent = '';
+  try {
+    await api('POST', '/api/login/2fa', { ticket: loginTicket, code: e.target.code.value });
+    $('#code-form').hidden = true; $('#login-form').reset(); $('#login-form').hidden = false; init();
+  } catch (err) {
+    $('#code-error').textContent = err.message;
+    if (/sign in again|too long/.test(err.message)) { $('#code-form').hidden = true; $('#login-form').hidden = false; }
+  }
+});
+$('#code-back').addEventListener('click', () => { $('#code-form').hidden = true; $('#login-form').hidden = false; });
+
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
   $('#login-error').textContent = '';
   try {
-    await api('POST', '/api/login', { username: fd.get('username'), password: fd.get('password') });
+    const r = await api('POST', '/api/login', { username: fd.get('username'), password: fd.get('password') });
+    if (r && r.two_factor) {
+      loginTicket = r.ticket;
+      $('#login-form').hidden = true; $('#code-form').hidden = false; $('#code-error').textContent = '';
+      $('#code-form').code.value = ''; $('#code-form').code.focus();
+      return;
+    }
     e.target.reset(); init();
   } catch (err) { $('#login-error').textContent = err.message; }
 });
@@ -144,6 +164,7 @@ function loadAccount() {
   $('#account-error').textContent = ''; $('#account-status').textContent = '';
   $('#token-new').hidden = true;
   loadTokens();
+  load2FA();
   if (window.RVAccountExtra) window.RVAccountExtra.forEach((fn) => fn());
 }
 $('#account-form').addEventListener('submit', async (e) => {
@@ -158,6 +179,48 @@ $('#account-form').addEventListener('submit', async (e) => {
     $('#username').textContent = config.user.display_name || config.user.username;
     $('#account-status').textContent = 'Saved ✓'; $('#account-status').className = 'small ok';
   } catch (err) { $('#account-error').textContent = err.message; }
+});
+
+// ---------- two-factor ----------
+async function load2FA() {
+  let st;
+  try { st = await api('GET', '/api/me/2fa'); } catch (err) { report(err); return; }
+  $('#tfa-sso').hidden = st.applies || st.enabled;
+  $('#tfa-off').hidden = st.enabled || !st.applies;
+  $('#tfa-on').hidden = !st.enabled;
+  $('#tfa-setup').hidden = true; $('#tfa-codes').hidden = true;
+  $('#tfa-left').textContent = `${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`;
+}
+function showCodes(codes) {
+  $('#tfa-code-list').textContent = codes.join('\n'); $('#tfa-codes').hidden = false;
+}
+$('#tfa-start').addEventListener('click', async () => {
+  try {
+    const s = await api('POST', '/api/me/2fa/setup');
+    $('#tfa-qr').src = s.qr; $('#tfa-secret').textContent = s.secret.replace(/(.{4})/g, '$1 ').trim();
+    $('#tfa-off').hidden = true; $('#tfa-setup').hidden = false; $('#tfa-error').textContent = '';
+    $('#tfa-enable-form').code.focus();
+  } catch (err) { report(err); }
+});
+$('#tfa-enable-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('POST', '/api/me/2fa/enable', { code: e.target.code.value });
+    e.target.reset(); await load2FA(); showCodes(r.recovery_codes);
+  } catch (err) { $('#tfa-error').textContent = err.message; }
+});
+$('#tfa-copy-codes').addEventListener('click', (e) => copy($('#tfa-code-list').textContent, e.target));
+$('#tfa-disable').addEventListener('click', async () => {
+  const password = prompt('Enter your password (or a current code) to turn off two-factor sign-in');
+  if (!password) return;
+  const body = /^\d{6}$/.test(password.trim()) ? { code: password } : { password };
+  await api('POST', '/api/me/2fa/disable', body).then(load2FA).catch(report);
+});
+$('#tfa-new-codes').addEventListener('click', async () => {
+  const password = prompt('Enter your password (or a current code) to make new recovery codes. The old ones stop working.');
+  if (!password) return;
+  const body = /^\d{6}$/.test(password.trim()) ? { code: password } : { password };
+  try { const r = await api('POST', '/api/me/2fa/recovery-codes', body); await load2FA(); showCodes(r.recovery_codes); } catch (err) { report(err); }
 });
 
 async function loadTokens() {

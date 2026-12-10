@@ -53,7 +53,8 @@ window.RVAdmin = (function () {
       const source = { local: 'password', proxy: 'header SSO', oidc: 'SSO' }[u.auth_source] || u.auth_source;
       tbody.append(el('tr', { class: u.disabled ? 'inactive' : '' },
         el('td', { class: 'name' }, el('div', {}, u.display_name || u.username), el('div', { class: 'muted small' }, [u.username, u.email].filter(Boolean).join(' · '))),
-        el('td', {}, u.is_admin ? el('span', { class: 'badge' }, 'admin') : 'user', u.disabled ? el('span', { class: 'badge bad' }, 'disabled') : null),
+        el('td', {}, u.is_admin ? el('span', { class: 'badge' }, 'admin') : 'user', u.disabled ? el('span', { class: 'badge bad' }, 'disabled') : null,
+          u.two_factor ? el('span', { class: 'badge ok', title: 'Two-factor sign-in is on' }, '2FA') : null),
         el('td', {}, source, u.has_password && u.auth_source !== 'local' ? ' + password' : ''),
         el('td', { class: 'nowrap' }, `${humanSize(u.used_bytes)}${u.quota_bytes ? ` of ${humanSize(u.quota_bytes)}` : ''}`, u.quota_bytes ? bar : null),
         menu(
@@ -82,9 +83,15 @@ window.RVAdmin = (function () {
     f.quota_mb.value = u && u.quota_mb != null ? u.quota_mb : '';
     f.is_admin.checked = u ? u.is_admin : false;
     f.is_admin.disabled = u && u.id === window.RV_ME;
+    $('#user-2fa').hidden = !(u && u.two_factor);
     $('#user-dialog').showModal();
   }
   $('#add-user').addEventListener('click', () => openUser(null));
+  $('#user-reset-2fa').addEventListener('click', async () => {
+    if (!confirm(`Turn off two-factor sign-in for ${editing.username}? They can turn it on again from their Account page.`)) return;
+    await api('PATCH', `/api/admin/users/${editing.id}`, { reset_2fa: true }).catch(report);
+    $('#user-dialog').close(); loadUsers();
+  });
   $('#user-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;

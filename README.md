@@ -11,6 +11,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 - **Uploads** that are chunked and resumable: drag and drop, paste a copied photo or screenshot with Ctrl+V / ⌘V, multi-GB files, survives dropped connections and even page reloads (it picks up where it left off)
 - **Folders** with breadcrumbs, rename and move, **search** across all folders, and sortable columns (name, size, date)
 - **Library**: browse, preview, download and share folders that already live on the server, such as Unraid user shares, without copying them in. Mounted read-only; admins choose which folders appear and who can open them
+- **Two-factor sign-in** with any authenticator app, plus single-use recovery codes. Admins can reset it for someone who lost their phone
 - **API tokens** for scripts and the sync app, full or read-only, with expiry
 - **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
 - **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
