@@ -4,6 +4,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 let config = { public_url: '', max_upload_bytes: 0, logout_url: '', trash_days: 30 };
 let currentFolder = '';
 let allFolders = [];
+let searchText = '';
+let sorting = { sort: 'name', order: 'asc' };
+try { sorting = { ...sorting, ...JSON.parse(localStorage.getItem('rv-sort') || '{}') }; } catch (_) {}
 
 // ---------- helpers ----------
 async function api(method, path, body) {
@@ -89,7 +92,11 @@ function route() {
   if (v === 'admin' && !(config.user && config.user.is_admin)) v = 'files';
   $$('.view').forEach((s) => (s.hidden = s.id !== `${v}-view`));
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
-  if (v === 'files') { currentFolder = arg || ''; loadFiles(); }
+  if (v === 'files') {
+    const folder = arg || '';
+    if (folder !== currentFolder) clearSearch(false);
+    currentFolder = folder; loadFiles();
+  }
   if (v === 'shares') loadShares();
   if (v === 'requests') loadRequests();
   if (v === 'trash') loadTrash();
@@ -154,17 +161,59 @@ $('#logout').addEventListener('click', async () => {
 
 // ---------- files view ----------
 async function loadFiles() {
+  const params = new URLSearchParams(sorting);
+  const searching = searchText !== '';
+  if (searching) params.set('q', searchText);
+  else if (currentFolder) params.set('folder', currentFolder);
   let data;
-  try { data = await api('GET', `/api/browse${currentFolder ? `?folder=${encodeURIComponent(currentFolder)}` : ''}`); }
-  catch (err) { if (currentFolder) { openFolder(''); } report(err); return; }
-  const crumbs = $('#crumbs'); crumbs.replaceChildren(el('a', { href: '#files' }, 'Files'));
-  for (const c of data.breadcrumbs) crumbs.append(el('span', { class: 'sep' }, '/'), el('a', { href: `#files/${c.id}` }, c.name));
+  try { data = await api('GET', `/api/${searching ? 'search' : 'browse'}?${params}`); }
+  catch (err) { if (currentFolder && !searching) { openFolder(''); } report(err); return; }
+  if (searching && data.query !== searchText) return; // a newer search is on its way
+  const crumbs = $('#crumbs'); crumbs.replaceChildren(el('a', { href: '#files', onclick: () => clearSearch(true) }, 'Files'));
+  if (searching) {
+    const n = data.folders.length + data.files.length;
+    crumbs.append(el('span', { class: 'sep' }, '/'), el('span', {}, `Search: “${searchText}”`),
+      el('span', { class: 'muted small result-count' }, data.truncated ? `first ${n} matches` : `${n} ${n === 1 ? 'match' : 'matches'}`));
+  } else {
+    for (const c of data.breadcrumbs) crumbs.append(el('span', { class: 'sep' }, '/'), el('a', { href: `#files/${c.id}` }, c.name));
+  }
   const tbody = $('#files tbody'); tbody.replaceChildren();
-  for (const d of data.folders) tbody.append(folderRow(d));
-  for (const f of data.files) tbody.append(fileRow(f));
+  for (const d of data.folders) tbody.append(folderRow(d, searching));
+  for (const f of data.files) tbody.append(fileRow(f, searching));
   const empty = !data.folders.length && !data.files.length;
+  $('#empty').textContent = searching ? `Nothing named like “${searchText}”. Search looks at file and folder names in all your folders (not the trash).` : 'This folder is empty.';
   $('#empty').hidden = !empty; $('#files').hidden = empty;
+  $$('#files th.sortable').forEach((th) => {
+    th.classList.toggle('sorted', th.dataset.sort === sorting.sort);
+    th.dataset.dir = th.dataset.sort === sorting.sort ? sorting.order : '';
+  });
 }
+
+// Where a search result lives, linked to that folder.
+function locationLine(folderID, path) {
+  return el('div', { class: 'via muted' }, 'in ', el('a', { href: folderID ? `#files/${folderID}` : '#files', onclick: () => clearSearch(false) }, path ? `📁 ${path}` : 'Files (top level)'));
+}
+
+// ---------- search & sorting ----------
+let searchTimer;
+$('#search').addEventListener('input', (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searchText = e.target.value.trim(); loadFiles(); }, 250);
+});
+$('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') clearSearch(true); });
+function clearSearch(reload) {
+  clearTimeout(searchTimer);
+  const was = searchText;
+  searchText = ''; $('#search').value = '';
+  if (reload && was) loadFiles();
+}
+$$('#files th.sortable').forEach((th) => th.addEventListener('click', () => {
+  const s = th.dataset.sort;
+  // Name sorts A-Z first; size and date sort biggest / newest first.
+  sorting = sorting.sort === s ? { sort: s, order: sorting.order === 'asc' ? 'desc' : 'asc' } : { sort: s, order: s === 'name' ? 'asc' : 'desc' };
+  localStorage.setItem('rv-sort', JSON.stringify(sorting));
+  loadFiles();
+}));
 
 function sharesBlock(shares) {
   const box = el('div', { class: 'shares' });
@@ -176,10 +225,11 @@ function menu(...items) {
   return el('td', { class: 'actions' }, ...items.filter(Boolean).flatMap((i) => [i, ' ']));
 }
 
-function folderRow(d) {
+function folderRow(d, searching) {
   return el('tr', {},
     el('td', { class: 'name' },
-      el('a', { href: `#files/${d.id}`, class: 'folder-link' }, '📁 ', d.name), sharesBlock(d.shares)),
+      el('a', { href: `#files/${d.id}`, class: 'folder-link', onclick: () => clearSearch(false) }, '📁 ', d.name),
+      searching ? locationLine(d.parent_id, d.path) : null, sharesBlock(d.shares)),
     el('td', {}, '—'), el('td', {}, fmtTime(d.created_at)), el('td', {}, ''),
     menu(
       el('button', { class: 'small', onclick: () => openShare('folders', d.id, d.name) }, 'Share'),
@@ -189,7 +239,7 @@ function folderRow(d) {
       el('button', { class: 'danger small', onclick: () => trashItem('folders', d) }, 'Delete')));
 }
 
-function fileRow(f) {
+function fileRow(f, searching) {
   const blocked = f.scan_status === 'infected';
   const name = f.preview && !blocked
     ? el('button', { class: 'link file-link', onclick: () => openPreview(f) }, f.name)
@@ -204,7 +254,8 @@ function fileRow(f) {
   if (blocked) badges.append(el('span', { class: 'badge bad', title: f.scan_detail }, `blocked: ${f.scan_detail}`));
   const via = f.request_id ? el('div', { class: 'via muted' }, `received via request${f.uploader ? ` from ${f.uploader}` : ''}`) : null;
   return el('tr', {},
-    el('td', { class: 'name' }, el('div', { class: 'file-line' }, thumb, el('div', {}, el('div', {}, name, badges), via, sharesBlock(f.shares)))),
+    el('td', { class: 'name' }, el('div', { class: 'file-line' }, thumb, el('div', {}, el('div', {}, name, badges), via,
+      searching ? locationLine(f.folder_id, f.path) : null, sharesBlock(f.shares)))),
     el('td', { class: 'nowrap' }, humanSize(f.size)),
     el('td', {}, fmtTime(f.created_at)),
     el('td', {}, fmtTime(f.expires_at)),

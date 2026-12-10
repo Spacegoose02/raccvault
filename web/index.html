@@ -42,6 +42,7 @@
       <div class="toolbar">
         <nav id="crumbs" class="crumbs"></nav>
         <div class="toolbar-actions">
+          <input id="search" class="search" type="search" placeholder="Search all files" aria-label="Search all files" autocomplete="off">
           <button id="new-folder" class="secondary">New folder</button>
           <label class="button">Upload<input id="file-input" type="file" multiple hidden></label>
         </div>
@@ -61,7 +62,7 @@
       <div id="uploads"></div>
       <p id="empty" class="muted center" hidden>This folder is empty.</p>
       <table id="files">
-        <thead><tr><th>Name</th><th>Size</th><th>Added</th><th>Expires</th><th></th></tr></thead>
+        <thead><tr><th class="sortable" data-sort="name">Name</th><th class="sortable" data-sort="size">Size</th><th class="sortable" data-sort="added">Added</th><th>Expires</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

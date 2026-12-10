@@ -86,12 +86,13 @@ func (a *App) handleBrowse(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		crumbs = chain
 	}
-	folders, err := a.store.listSubfolders(u.ID, folderID)
+	sort, order := r.URL.Query().Get("sort"), r.URL.Query().Get("order")
+	folders, err := a.store.listSubfolders(u.ID, folderID, sort, order)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	files, err := a.store.listFolderFiles(u.ID, folderID)
+	files, err := a.store.listFolderFiles(u.ID, folderID, sort, order)
 	if err != nil {
 		serverError(w, err)
 		return

@@ -464,9 +464,9 @@ func (s *Store) queryFiles(q string, args ...any) ([]*File, error) {
 
 // listFolderFiles lists live files directly inside folderID ("" = root),
 // with their shares attached.
-func (s *Store) listFolderFiles(ownerID int64, folderID string) ([]*File, error) {
+func (s *Store) listFolderFiles(ownerID int64, folderID, sort, order string) ([]*File, error) {
 	files, err := s.queryFiles(`SELECT `+fileCols+` FROM files f
-		WHERE f.owner_id=? AND f.folder_id IS ? AND f.deleted_at IS NULL ORDER BY f.name COLLATE NOCASE`,
+		WHERE f.owner_id=? AND f.folder_id IS ? AND f.deleted_at IS NULL ORDER BY `+fileOrder(sort, order),
 		ownerID, nullStr(folderID))
 	if err != nil {
 		return nil, err
@@ -524,6 +524,7 @@ type Folder struct {
 	Name      string   `json:"name"`
 	CreatedAt int64    `json:"created_at"`
 	DeletedAt *int64   `json:"deleted_at,omitempty"`
+	Path      string   `json:"path,omitempty"` // containing folder path, in search results
 	Shares    []*Share `json:"shares"`
 }
 
@@ -569,9 +570,9 @@ func (s *Store) queryFolders(q string, args ...any) ([]*Folder, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) listSubfolders(ownerID int64, parentID string) ([]*Folder, error) {
+func (s *Store) listSubfolders(ownerID int64, parentID, sort, order string) ([]*Folder, error) {
 	folders, err := s.queryFolders(`SELECT `+folderCols+` FROM folders d
-		WHERE d.owner_id=? AND d.parent_id IS ? AND d.deleted_at IS NULL ORDER BY d.name COLLATE NOCASE`,
+		WHERE d.owner_id=? AND d.parent_id IS ? AND d.deleted_at IS NULL ORDER BY `+folderOrder(sort, order),
 		ownerID, nullStr(parentID))
 	if err != nil {
 		return nil, err

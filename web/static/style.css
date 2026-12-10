@@ -147,3 +147,11 @@ kbd { font:12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padd
 .test-row button { white-space:nowrap; }
 select.compact { width:auto; margin:0; padding:6px 8px; }
 .badge.ok { background:rgba(108,192,112,.18); color:#6cc070; }
+input.search { width:220px; margin:0; padding:6px 10px; }
+th.sortable { cursor:pointer; user-select:none; }
+th.sortable:hover { color:var(--text); }
+th.sorted { color:var(--text); }
+th.sorted[data-dir="asc"]::after { content:" ↑"; color:var(--orange); }
+th.sorted[data-dir="desc"]::after { content:" ↓"; color:var(--orange); }
+.result-count { margin-left:8px; font-weight:400; }
+@media (max-width:720px) { input.search { width:100%; } .toolbar-actions { flex-wrap:wrap; width:100%; } }

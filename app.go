@@ -106,6 +106,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
 
 	mux.HandleFunc("GET /api/browse", a.auth(a.handleBrowse))
+	mux.HandleFunc("GET /api/search", a.auth(a.handleSearch))
 	mux.HandleFunc("GET /api/folders", a.auth(a.handleAllFolders))
 	mux.HandleFunc("POST /api/folders", a.auth(a.handleCreateFolder))
 	mux.HandleFunc("PATCH /api/folders/{id}", a.auth(a.handleUpdateFolder))
