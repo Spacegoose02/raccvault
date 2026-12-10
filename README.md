@@ -4,7 +4,34 @@
 
 Self-hosted file sharing for Docker / Unraid. Upload files, then hand out share links that can expire, need a password, or stop working after N downloads.
 
-Single Go binary, SQLite database, files stored on disk. The Docker image is about 25 MB and runs as `99:100` (Unraid's `nobody:users`).
+Single Go binary, SQLite database, files stored on disk. The Docker image runs as `99:100` (Unraid's `nobody:users`).
+
+**[Set it up on Unraid](docs/unraid.md)** · **[Take the tour](docs/tour.md)** · [Releases](https://github.com/Spacegoose02/raccvault/releases)
+
+<p align="center"><img src="docs/screenshots/files-photos.png" alt="The Files page with photo thumbnails and a share link" width="800"></p>
+
+<table>
+  <tr>
+    <td><a href="docs/tour.md#share-links"><img src="docs/screenshots/share-dialog.png" alt="Making a share link"></a></td>
+    <td><a href="docs/tour.md#share-links"><img src="docs/screenshots/share-page-folder.png" alt="A shared folder as the recipient sees it"></a></td>
+    <td><a href="docs/tour.md#file-request-links"><img src="docs/screenshots/request-page.png" alt="A file request page"></a></td>
+  </tr>
+  <tr>
+    <td align="center">Share links with expiry, password and download limits</td>
+    <td align="center">What the recipient sees</td>
+    <td align="center">Request links: anyone can upload to you</td>
+  </tr>
+  <tr>
+    <td><a href="docs/tour.md#library"><img src="docs/screenshots/library.png" alt="Library of existing Unraid shares"></a></td>
+    <td><a href="docs/tour.md#admin"><img src="docs/screenshots/admin-dashboard.png" alt="Admin dashboard"></a></td>
+    <td><a href="docs/tour.md#admin"><img src="docs/screenshots/admin-backup-status.png" alt="Backups"></a></td>
+  </tr>
+  <tr>
+    <td align="center">Library: share Unraid folders without copying</td>
+    <td align="center">Admin dashboard</td>
+    <td align="center">Backups with an integrity check</td>
+  </tr>
+</table>
 
 ## Features
 
@@ -40,22 +67,31 @@ Single Go binary, SQLite database, files stored on disk. The Docker image is abo
 
 ## Run on Unraid
 
-### Option A: docker compose (Compose Manager plugin or CLI)
+The full walkthrough, with screenshots, is in **[docs/unraid.md](docs/unraid.md)**. The short version:
+
+### Option A: Unraid Docker template
 
 ```sh
-git clone <your forgejo url>/raccvault.git /mnt/user/appdata/raccvault-src
+mkdir -p /mnt/user/appdata/raccvault-src /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
+chown -R 99:100 /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
+cd /mnt/user/appdata/raccvault-src
+wget -qO- https://github.com/Spacegoose02/raccvault/archive/refs/tags/v1.1.0.tar.gz | tar xz --strip-components=1
+docker build --build-arg VERSION=1.1.0 -t raccvault:1.1.0 .
+cp unraid/raccvault.xml /boot/config/plugins/dockerMan/templates-user/my-raccvault.xml
+```
+
+Then Docker tab, Add Container, pick **raccvault** from the template list, set the admin password, Apply.
+
+### Option B: docker compose (Compose Manager plugin or CLI)
+
+```sh
+git clone https://github.com/Spacegoose02/raccvault.git /mnt/user/appdata/raccvault-src
 cd /mnt/user/appdata/raccvault-src
 echo "ADMIN_PASSWORD=change-me" > .env
 docker compose up -d --build
 ```
 
 Open `http://<unraid-ip>:8080` and sign in as `admin`.
-
-### Option B: Unraid Docker template
-
-1. Build the image on the server: `docker build -t raccvault:latest /mnt/user/appdata/raccvault-src`
-2. Copy `unraid/raccvault.xml` to `/boot/config/plugins/dockerMan/templates-user/my-raccvault.xml`
-3. Docker tab, Add Container, pick **raccvault** from the template list, set the admin password, Apply.
 
 ### Behind a reverse proxy
 
