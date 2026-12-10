@@ -8,6 +8,12 @@
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta name="theme-color" content="#15171f">
+<script src="/static/theme.js"></script>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RaccVault">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body>
 <header>
@@ -163,6 +169,22 @@
     <p id="account-error" class="error"></p>
     <div class="actions"><span id="account-status" class="small"></span><button type="submit">Save</button></div>
   </form>
+    </div>
+    <div class="card narrowish" id="app-card">
+      <h2>Appearance and app</h2>
+      <label>Theme
+        <select id="theme-select">
+          <option value="auto">Match this device</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <div id="install-box">
+        <p class="muted small" id="install-text">Add RaccVault to your phone's home screen to open it like an app. On Android you can then share photos and files straight into it from any app.</p>
+        <button class="secondary" id="install-app" hidden>Install app</button>
+        <p class="muted small" id="install-ios" hidden>On iPhone or iPad: tap the Share button in Safari, then <strong>Add to Home Screen</strong>.</p>
+        <p class="ok small" id="install-done" hidden>✓ You're using the installed app.</p>
+      </div>
     </div>
     <div class="card narrowish" id="tfa-card">
       <h2>Two-factor sign-in</h2>
@@ -567,6 +589,18 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
   </form>
 </dialog>
 
+<dialog id="shared-dialog">
+  <form id="shared-form" method="dialog">
+    <h2>Upload shared files</h2>
+    <p class="muted small" id="shared-list"></p>
+    <label>Save to <select name="folder" id="shared-folder"></select></label>
+    <div class="actions">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="submit">Upload</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="move-dialog">
   <form id="move-form" method="dialog">
     <h2>Move</h2>
@@ -620,5 +654,6 @@ raccvault restore -from /backups/raccvault-backup-2026-12-01.tar -force</pre>
 <script src="/static/library.js"></script>
 <script src="/static/rvcrypto.js"></script>
 <script src="/static/encryption.js"></script>
+<script src="/static/pwa.js"></script>
 </body>
 </html>

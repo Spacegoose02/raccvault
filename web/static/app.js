@@ -575,8 +575,7 @@ RVUpload.onPaste((files) => {
 function flashDropzone(z) { z.classList.add('pasted'); setTimeout(() => z.classList.toggle('pasted', false), 600); }
 
 let queue = Promise.resolve();
-function uploadAll(files) {
-  const folder = currentFolder;
+function uploadAll(files, folder = currentFolder) {
   const expiry = Number($('#file-expiry').value);
   for (const f of files) {
     const row = uploadRow(f);
