@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>raccvault</Name>
-  <Repository>raccvault:1.1.1</Repository>
+  <Repository>ghcr.io/spacegoose02/raccvault:latest</Repository>
+  <Registry>https://github.com/Spacegoose02/raccvault/pkgs/container/raccvault</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>

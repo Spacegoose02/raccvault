@@ -1,9 +1,13 @@
-FROM golang:1.26-alpine AS build
+# Compile on the build machine's own platform and cross-compile for the target,
+# so multi-arch builds don't run the Go compiler under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
+ENV GOOS=$TARGETOS GOARCH=$TARGETARCH
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/raccvault . \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/raccvault-sync ./cmd/raccvault-sync
 RUN mkdir -p /out/data

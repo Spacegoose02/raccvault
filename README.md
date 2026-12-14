@@ -69,6 +69,8 @@ Single Go binary, SQLite database, files stored on disk. The Docker image runs a
 
 The full walkthrough, with screenshots, is in **[docs/unraid.md](docs/unraid.md)**. The short version:
 
+Prebuilt image (amd64 and arm64): **`ghcr.io/spacegoose02/raccvault:latest`**, or pin a release such as `ghcr.io/spacegoose02/raccvault:1.1.1`. The Unraid template and `docker-compose.yml` use it, so the build steps below are only needed to run your own changes.
+
 ### Option A: Unraid Docker template
 
 ```sh

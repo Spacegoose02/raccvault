@@ -42,6 +42,8 @@ chown -R 99:100 /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
 
 ## 3. Build the image
 
+**You can skip this step.** A prebuilt image for amd64 and arm64 is published at `ghcr.io/spacegoose02/raccvault` (tags: `latest`, and each release such as `1.1.1`), and both the Unraid template and `docker-compose.yml` already point at it. Build it yourself only if you want to run your own changes.
+
 ```sh
 cd /mnt/user/appdata/raccvault-src
 docker build --build-arg VERSION=1.1.1 -t raccvault:1.1.1 .
@@ -154,6 +156,8 @@ docker build --build-arg VERSION=X.Y.Z -t raccvault:X.Y.Z .
 
 - **Template**: Docker tab, RaccVault, **Edit**, change **Repository** to `raccvault:X.Y.Z`, **Apply**.
 - **Compose**: change `VERSION` and `image` in `docker-compose.yml` to the new version and run `docker compose up -d --build`.
+
+With the prebuilt image (`ghcr.io/spacegoose02/raccvault:latest`) there is nothing to download or build: in the Docker tab click **Check for Updates**, then **Apply update** on RaccVault. With compose, run `docker compose pull && docker compose up -d`.
 
 RaccVault upgrades its database on start. Back up first (**Admin, Backup, Back up now**) if you like. Your settings, files and links stay as they were. You can remove old images afterwards with `docker image prune`.
 
