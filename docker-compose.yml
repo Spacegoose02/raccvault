@@ -1,10 +1,14 @@
 services:
   raccvault:
-    build:
-      context: .
-      args:
-        VERSION: 1.1.1
-    image: raccvault:1.1.1
+    # Prebuilt multi-arch image (amd64 and arm64). Pin a version such as :1.1.1
+    # instead of :latest if you prefer to update by hand.
+    image: ghcr.io/spacegoose02/raccvault:latest
+    # To build from this source instead, uncomment these lines and run
+    # `docker compose up -d --build`.
+    # build:
+    #   context: .
+    #   args:
+    #     VERSION: dev
     container_name: raccvault
     restart: unless-stopped
     user: "99:100"            # Unraid nobody:users; change if your share uses other ownership
