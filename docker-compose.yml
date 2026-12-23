@@ -1,6 +1,6 @@
 services:
   raccvault:
-    # Prebuilt multi-arch image (amd64 and arm64). Pin a version such as :1.1.1
+    # Prebuilt multi-arch image (amd64 and arm64). Pin a version such as :1.1.2
     # instead of :latest if you prefer to update by hand.
     image: ghcr.io/spacegoose02/raccvault:latest
     # To build from this source instead, uncomment these lines and run
