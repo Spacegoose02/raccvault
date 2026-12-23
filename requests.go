@@ -159,7 +159,8 @@ func (a *App) handleRequestCreateUpload(w http.ResponseWriter, r *http.Request) 
 	if req == nil {
 		return
 	}
-	if !a.limiter.allow("request-upload:" + clientIP(r)) {
+	if !a.uploads.allow(req.ID + ":" + clientIP(r)) {
+		w.Header().Set("Retry-After", "5") // the upload page waits and carries on
 		httpError(w, http.StatusTooManyRequests, "too many uploads started, wait a minute")
 		return
 	}

@@ -38,6 +38,9 @@ type entry struct {
 
 type state struct {
 	Files map[string]*entry `json:"files"`
+	// Dirs are the folders both sides had after the last sync, so a folder
+	// missing on one side can be told apart from one that's new on the other.
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 // Engine syncs one local folder with one remote folder.
@@ -59,12 +62,16 @@ type Engine struct {
 // Result summarises one sync run.
 type Result struct {
 	Uploaded, Downloaded, DeletedLocal, DeletedRemote, Conflicts, Linked int
+	Skipped                                                              int // couldn't be read, left alone on both sides
 	Errors                                                               []string
 }
 
 func (r Result) String() string {
 	s := fmt.Sprintf("%d up, %d down, %d deleted here, %d deleted on server, %d conflicts",
 		r.Uploaded+r.Linked, r.Downloaded, r.DeletedLocal, r.DeletedRemote, r.Conflicts)
+	if r.Skipped > 0 {
+		s += fmt.Sprintf(", %d skipped (couldn't be read)", r.Skipped)
+	}
 	if len(r.Errors) > 0 {
 		s += fmt.Sprintf(", %d errors", len(r.Errors))
 	}
@@ -159,17 +166,46 @@ func hashFile(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// scanResult is what's in the local folder.
+type scanResult struct {
+	files map[string]*localFile
+	dirs  []string
+	// unreadable holds files and folders that exist but can't be read right
+	// now (open in another program, no permission). Their state is unknown,
+	// which must not be mistaken for "deleted".
+	unreadable map[string]bool
+}
+
+// unknown reports whether rel, or a folder above it, couldn't be read.
+func (s *scanResult) unknown(rel string) bool {
+	for p := rel; p != "." && p != ""; p = path.Dir(p) {
+		if s.unreadable[p] {
+			return true
+		}
+	}
+	return false
+}
+
 // scan walks the local folder. Hashes are reused from the state when size
 // and modification time are unchanged.
-func (e *Engine) scan() (map[string]*localFile, []string, error) {
-	files := map[string]*localFile{}
-	var dirs []string
+func (e *Engine) scan() (*scanResult, error) {
+	res := &scanResult{files: map[string]*localFile{}, unreadable: map[string]bool{}}
+	// skip notes an item that can't be read, unless it has just been deleted.
+	skip := func(rel string, err error) {
+		if !errors.Is(err, fs.ErrNotExist) {
+			e.logf("can't read %s, leaving it alone for now: %v", rel, err)
+			res.unreadable[rel] = true
+		}
+	}
 	err := filepath.WalkDir(e.Local, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == e.Local {
 				return err
 			}
-			e.logf("skipping %s: %v", p, err)
+			rel, _ := filepath.Rel(e.Local, p)
+			if rel = filepath.ToSlash(rel); rel != MetaDir && !e.ignore.Match(rel, d != nil && d.IsDir()) {
+				skip(rel, err)
+			}
 			return nil
 		}
 		rel, _ := filepath.Rel(e.Local, p)
@@ -184,7 +220,7 @@ func (e *Engine) scan() (map[string]*localFile, []string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			dirs = append(dirs, rel)
+			res.dirs = append(res.dirs, rel)
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -192,6 +228,7 @@ func (e *Engine) scan() (map[string]*localFile, []string, error) {
 		}
 		info, err := d.Info()
 		if err != nil {
+			skip(rel, err)
 			return nil
 		}
 		lf := &localFile{Size: info.Size(), MTime: info.ModTime().UnixNano()}
@@ -199,14 +236,14 @@ func (e *Engine) scan() (map[string]*localFile, []string, error) {
 			lf.SHA = old.SHA
 		} else {
 			if lf.SHA, err = hashFile(p); err != nil {
-				e.logf("can't read %s: %v", rel, err)
+				skip(rel, err)
 				return nil
 			}
 		}
-		files[rel] = lf
+		res.files[rel] = lf
 		return nil
 	})
-	return files, dirs, err
+	return res, err
 }
 
 func (e *Engine) abs(rel string) string { return filepath.Join(e.Local, filepath.FromSlash(rel)) }
@@ -261,10 +298,12 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		e.Host, _ = os.Hostname()
 	}
 
-	local, localDirs, err := e.scan()
+	scan, err := e.scan()
 	if err != nil {
 		return res, fmt.Errorf("can't read %s: %w", e.Local, err)
 	}
+	local := scan.files
+	res.Skipped = len(scan.unreadable)
 	tree, err := e.Client.Tree(ctx, e.Config.RemoteID)
 	if err != nil {
 		return res, fmt.Errorf("can't list the server folder: %w", err)
@@ -281,7 +320,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	if !e.AllowMassDelete {
 		gone := 0
 		for p := range e.st.Files {
-			if _, ok := local[p]; !ok {
+			if _, ok := local[p]; !ok && !scan.unknown(p) {
 				gone++
 			}
 		}
@@ -322,6 +361,9 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	for _, p := range sorted {
 		if ctx.Err() != nil {
 			break
+		}
+		if scan.unknown(p) {
+			continue // try again next time
 		}
 		l, hasL := local[p]
 		r, hasR := remote[p]
@@ -402,22 +444,100 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Mirror empty folders both ways (cheap, and people notice when they vanish).
-	for _, d := range localDirs {
-		if _, err := e.remoteDir(ctx, d); err != nil {
-			fail(d, err)
-		}
-	}
-	for _, d := range tree.Folders {
-		if !e.ignore.Match(d, true) {
-			os.MkdirAll(e.abs(d), 0o755)
-		}
+	if ctx.Err() == nil {
+		e.syncDirs(ctx, scan, tree.Folders, fail)
 	}
 
 	if err := e.saveState(); err != nil {
 		return res, err
 	}
 	return res, ctx.Err()
+}
+
+// syncDirs mirrors folders both ways once their files are done: new ones are
+// created, and ones deleted on either side are removed from the other if
+// they're empty there.
+func (e *Engine) syncDirs(ctx context.Context, scan *scanResult, remoteDirs []string, fail func(string, error)) {
+	known, remote, local, all := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, d := range e.st.Dirs {
+		known[d], all[d] = true, true
+	}
+	for _, d := range remoteDirs {
+		if !e.ignore.Match(d, true) {
+			remote[d], all[d] = true, true
+		}
+	}
+	for d := range e.dirIDs { // made on the server while pushing files
+		for ; d != "." && d != ""; d = path.Dir(d) {
+			remote[d], all[d] = true, true
+		}
+	}
+	for _, d := range scan.dirs {
+		all[d] = true
+	}
+	for d := range all {
+		// Look again: pulling files may have made folders since the scan.
+		if fi, err := os.Stat(e.abs(d)); (err == nil && fi.IsDir()) || (err != nil && !errors.Is(err, fs.ErrNotExist)) {
+			local[d] = true
+		}
+	}
+	sorted := make([]string, 0, len(all))
+	for d := range all {
+		sorted = append(sorted, d)
+	}
+	sort.Strings(sorted) // parents before children
+
+	synced := map[string]bool{}
+	for _, d := range sorted { // create
+		switch {
+		case scan.unknown(d):
+			synced[d] = known[d]
+		case local[d] && remote[d]:
+			synced[d] = true
+		case local[d] && !known[d]:
+			if _, err := e.remoteDir(ctx, d); err != nil {
+				fail(d, err)
+				continue
+			}
+			synced[d] = true
+		case remote[d] && !known[d]:
+			if err := os.MkdirAll(e.abs(d), 0o755); err != nil {
+				fail(d, err)
+				continue
+			}
+			synced[d] = true
+		}
+	}
+	for i := len(sorted) - 1; i >= 0; i-- { // delete, children before parents
+		d := sorted[i]
+		if !known[d] || local[d] == remote[d] || scan.unknown(d) {
+			continue
+		}
+		if local[d] {
+			// Fails if ignored files are still in it; then it stays, but isn't
+			// sent back to the server.
+			if err := os.Remove(e.abs(d)); err != nil {
+				synced[d] = true
+				continue
+			}
+			e.logf("deleted folder here: %s", d)
+			continue
+		}
+		switch err := e.Client.RemoveFolder(ctx, e.Config.RemoteID, d); {
+		case err == nil:
+			e.logf("deleted folder on server: %s", d)
+		default:
+			// Not empty (ignored files), or a server without this call: leave
+			// it there and don't bring it back here.
+			synced[d] = true
+		}
+	}
+	e.st.Dirs = nil
+	for _, d := range sorted {
+		if synced[d] {
+			e.st.Dirs = append(e.st.Dirs, d)
+		}
+	}
 }
 
 func (e *Engine) push(ctx context.Context, p string, l *localFile, known map[string]bool, res *Result) error {

@@ -206,6 +206,15 @@
         <p class="ok small" id="install-done" hidden>✓ You're using the installed app.</p>
       </div>
     </div>
+    <form class="card narrowish" id="password-card" hidden>
+      <h2>Password</h2>
+      <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password <input name="next" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+      <label>New password again <input name="again" type="password" autocomplete="new-password" required></label>
+      <p class="muted small">This signs you out on your other devices. API tokens keep working; revoke those below.</p>
+      <p id="password-error" class="error"></p>
+      <div class="actions"><span id="password-status" class="small ok"></span><button type="submit">Change password</button></div>
+    </form>
     <div class="card narrowish" id="tfa-card">
       <h2>Two-factor sign-in</h2>
       <p class="muted small" id="tfa-sso" hidden>You sign in through single sign-on, so your identity provider handles the second step.</p>
@@ -413,7 +422,10 @@ S3_ENDPOINT=… S3_BUCKET=… S3_ACCESS_KEY=… S3_SECRET_KEY=… raccvault rest
             <label>Keep trash for, days (0 = forever) <input name="trash_days" type="number" min="0"></label>
             <label>Old versions to keep per file (0 = unlimited) <input name="max_versions" type="number" min="0"></label>
             <label>Keep activity log for, days (0 = forever) <input name="audit_days" type="number" min="0"></label>
+            <label>Reverse proxy IPs or ranges <input name="trusted_proxies" placeholder="172.18.0.0/16"></label>
           </div>
+          <p class="muted small">If RaccVault is behind a reverse proxy, list its address so limits and the activity log go by each visitor's own address instead of the proxy's. List only your proxy.</p>
+          <p class="error small" id="proxy-hint" hidden>Right now everyone seems to share one address, <code id="proxy-ip"></code>. That looks like a reverse proxy: add it above.</p>
         </div>
 
         <div class="card">
@@ -542,7 +554,9 @@ S3_ENDPOINT=… S3_BUCKET=… S3_ACCESS_KEY=… S3_SECRET_KEY=… raccvault rest
     <p class="muted small">openid, profile and email are always asked for.</p>
     <label>Admin groups (optional) <input name="admin_groups" placeholder="admins"></label>
     <label class="check"><input type="checkbox" name="auto_create"> Create an account for anyone who signs in with it</label>
-    <p class="muted small">Only turn this on for providers you control. When off, people need an existing account with the same username or email.</p>
+    <p class="muted small">Only turn this on for providers you control. When off, people need an existing account.</p>
+    <label class="check"><input type="checkbox" name="match_accounts"> Match existing accounts by username or email</label>
+    <p class="muted small">Links a first sign-in to the RaccVault account with the same username or email, admins included. Only turn this on if people can't choose their own username or email at this provider. When off, only an email address the provider has verified is matched. Accounts that are already linked keep working.</p>
     <label class="check"><input type="checkbox" name="show_on_login" checked> Show on the sign-in page</label>
     <div class="actions">
       <button type="button" class="danger" id="provider-delete">Remove</button>

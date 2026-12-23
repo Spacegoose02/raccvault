@@ -116,9 +116,11 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) 
 			up.Username = &n
 		}
 	}
-	if up.Password != nil && *up.Password != "" && len(*up.Password) < 8 {
-		httpError(w, http.StatusBadRequest, "password must be at least 8 characters")
-		return
+	if up.Password != nil && *up.Password != "" {
+		if msg := badPassword(*up.Password); msg != "" {
+			httpError(w, http.StatusBadRequest, msg)
+			return
+		}
 	}
 	if err := a.store.updateUser(t.ID, up); err != nil {
 		if errors.Is(err, errUsernameTaken) {
@@ -127,6 +129,13 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) 
 		}
 		serverError(w, err)
 		return
+	}
+	if up.Password != nil && *up.Password != "" {
+		// Whoever knew the old password shouldn't stay signed in.
+		if err := a.passwordChanged(r, t.ID); err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	var changes []string
 	if up.Username != nil {
@@ -152,6 +161,70 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) 
 		changes = append(changes, "two-factor sign-in reset")
 	}
 	a.audit(r, u, "user.update", t.Username, strings.Join(changes, ", "))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// badPassword explains why a new password can't be used, or returns "".
+func badPassword(p string) string {
+	if len(p) < 8 {
+		return "password must be at least 8 characters"
+	}
+	if len(p) > 72 { // bcrypt's limit
+		return "password is too long (72 characters at most)"
+	}
+	return ""
+}
+
+// passwordChanged signs a user out everywhere except in the browser making
+// this request. API tokens keep working; they're revoked separately.
+func (a *App) passwordChanged(r *http.Request, userID int64) error {
+	keep := ""
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		keep = c.Value
+	}
+	a.davMu.Lock()
+	a.davCache = nil // remembered WebDAV passwords
+	a.davMu.Unlock()
+	return a.store.endSessions(userID, keep)
+}
+
+// handleChangePassword lets people change their own password.
+func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request, u *User) {
+	var body struct{ Current, New string }
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if !u.HasPassword {
+		httpError(w, http.StatusBadRequest, "you sign in through single sign-on, so there's no password to change here")
+		return
+	}
+	if msg := badPassword(body.New); msg != "" {
+		httpError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !a.limiter.allow("password:" + strconv.FormatInt(u.ID, 10)) {
+		httpError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+		return
+	}
+	ok, err := a.requireReauth(u, body.Current, "")
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !ok {
+		httpError(w, http.StatusForbidden, "your current password isn't right")
+		return
+	}
+	if err := a.store.updateUser(u.ID, userUpdate{Password: &body.New}); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := a.passwordChanged(r, u.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	a.audit(r, u, "password.change", u.Username, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

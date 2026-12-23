@@ -46,7 +46,12 @@ func (a *App) handleCreateFolder(w http.ResponseWriter, r *http.Request, u *User
 	if !ok {
 		return
 	}
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
 	d := &Folder{ID: randomToken(9), OwnerID: u.ID, ParentID: parent, Name: strings.TrimSpace(body.Name), CreatedAt: now(), Shares: []*Share{}}
+	if !a.folderNameFree(w, u.ID, parent, d.Name) {
+		return
+	}
 	if err := a.store.insertFolder(d); err != nil {
 		serverError(w, err)
 		return
@@ -95,11 +100,46 @@ func (a *App) handleUpdateFolder(w http.ResponseWriter, r *http.Request, u *User
 			}
 		}
 	}
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
+	if (name != d.Name || !sameFolder(parent, d.ParentID)) && !a.folderNameFree(w, d.OwnerID, parent, name) {
+		return
+	}
 	if err := a.store.updateFolder(d.ID, name, parent); err != nil {
 		serverError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func sameFolder(a, b *string) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+// folderNameFree refuses a name another folder in parent already has.
+func (a *App) folderNameFree(w http.ResponseWriter, ownerID int64, parent *string, name string) bool {
+	id, err := a.store.childFolder(ownerID, parent, name)
+	if err != nil {
+		serverError(w, err)
+		return false
+	}
+	if id != "" {
+		httpError(w, http.StatusConflict, "there's already a folder called \""+name+"\" there")
+		return false
+	}
+	return true
+}
+
+// ensureFolder finds a folder by name inside parent, or creates it.
+func (a *App) ensureFolder(ownerID int64, parent *string, name string) (string, error) {
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
+	id, err := a.store.childFolder(ownerID, parent, name)
+	if err != nil || id != "" {
+		return id, err
+	}
+	d := &Folder{ID: randomToken(9), OwnerID: ownerID, ParentID: parent, Name: name, CreatedAt: now()}
+	return d.ID, a.store.insertFolder(d)
 }
 
 func (a *App) handleTrashFolder(w http.ResponseWriter, r *http.Request, u *User) {
@@ -199,15 +239,23 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request, u *User) {
 		httpError(w, http.StatusBadRequest, "bad request")
 		return
 	}
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
 	for _, id := range body.Folders {
-		if d, err := a.store.getFolder(id); err == nil && d != nil && (d.OwnerID == u.ID || u.IsAdmin) {
-			a.store.restoreFolder(id)
+		if d, err := a.store.getFolder(id); err == nil && d != nil && d.DeletedAt != nil && (d.OwnerID == u.ID || u.IsAdmin) {
+			if err := a.store.restoreFolder(d); err != nil {
+				serverError(w, err)
+				return
+			}
 			a.audit(r, u, "folder.restore", d.Name, "")
 		}
 	}
 	for _, id := range body.Files {
-		if f, err := a.store.getFile(id); err == nil && f != nil && (f.OwnerID == u.ID || u.IsAdmin) {
-			a.store.restoreFile(id)
+		if f, err := a.store.getFile(id); err == nil && f != nil && f.DeletedAt != nil && (f.OwnerID == u.ID || u.IsAdmin) {
+			if err := a.store.restoreFile(f); err != nil {
+				serverError(w, err)
+				return
+			}
 			a.audit(r, u, "file.restore", f.Name, "")
 		}
 	}

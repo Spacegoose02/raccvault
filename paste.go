@@ -67,7 +67,8 @@ func (a *App) handleCreatePaste(w http.ResponseWriter, r *http.Request, u *User)
 		return
 	}
 	name := strings.TrimSpace(body.Name)
-	if name == "" {
+	generated := name == ""
+	if generated {
 		name = "Paste " + time.Now().Format("2006-01-02 1504")
 	}
 	if path.Ext(name) == "" {
@@ -85,18 +86,10 @@ func (a *App) handleCreatePaste(w http.ResponseWriter, r *http.Request, u *User)
 			return
 		}
 	} else {
-		id, err := a.store.childFolder(u.ID, nil, pasteFolder)
+		id, err := a.ensureFolder(u.ID, nil, pasteFolder)
 		if err != nil {
 			serverError(w, err)
 			return
-		}
-		if id == "" {
-			d := &Folder{ID: randomToken(9), OwnerID: u.ID, Name: pasteFolder, CreatedAt: now()}
-			if err := a.store.insertFolder(d); err != nil {
-				serverError(w, err)
-				return
-			}
-			id = d.ID
 		}
 		folderID = &id
 	}
@@ -107,9 +100,16 @@ func (a *App) handleCreatePaste(w http.ResponseWriter, r *http.Request, u *User)
 	if !body.NoLink && !body.Keep {
 		fileExp = exp // the text goes when its link does
 	}
-	f, err := a.saveStream(strings.NewReader(body.Text), name, u.ID, folderID, fileExp)
+	p, err := a.stage(strings.NewReader(body.Text), name)
 	if err != nil {
 		uploadErr(w, err)
+		return
+	}
+	// Two unnamed pastes in the same minute get the same generated name. They
+	// must stay separate files, or the first link would show the second text.
+	f, err := a.commitStaged(p, u.ID, folderID, fileExp, generated)
+	if err != nil {
+		serverError(w, err)
 		return
 	}
 	a.audit(r, u, "file.paste", f.Name, humanSize(f.Size))

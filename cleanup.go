@@ -65,7 +65,7 @@ func (a *App) cleanup() {
 	tmpDir := filepath.Join(a.cfg.DataDir, "tmp")
 	if entries, err := os.ReadDir(tmpDir); err == nil {
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), "stream-") {
+			if !strings.HasPrefix(e.Name(), "stream-") && !strings.HasPrefix(e.Name(), "dav-") {
 				continue
 			}
 			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {

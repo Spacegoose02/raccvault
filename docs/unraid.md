@@ -140,6 +140,7 @@ Then, in RaccVault:
 
 Proxy notes:
 
+- Enter the proxy's address under **Admin, Settings, Reverse proxy IPs or ranges**. Otherwise everyone who comes through it shares one sign-in limit. If it's missing, that page shows the address to add.
 - Uploads are sent in 16 MB pieces, so the proxy's upload limit only needs to be above that. In Nginx Proxy Manager, add `client_max_body_size 0;` under the proxy host's **Advanced** tab. Behind Cloudflare (100 MB limit) the default is fine.
 - For WebDAV (mounting RaccVault as a network drive), the proxy must pass the `PROPFIND`, `MKCOL`, `MOVE`, `COPY` and `LOCK` methods. Nginx-based proxies do by default.
 - If your proxy signs people in before they reach RaccVault (forward auth), let `/s/`, `/r/` and `/static/` through without a login, or the people you send links to can't open them.
@@ -165,7 +166,7 @@ RaccVault upgrades its database on start. Back up first (**Admin, Backup, Back u
 
 **The container stops right after starting, with a permission error in its log.** The appdata folder probably belongs to root (check with `ls -ld /mnt/user/appdata/raccvault`). Run the `chown` from [step 2](#2-make-the-folders) and start it again.
 
-**I forgot the admin password.** Set a new **Admin password** in the template (or `ADMIN_PASSWORD` in `.env`) and restart. A password set on a later start resets the admin's password.
+**I forgot the admin password.** Set a new **Admin password** in the template (or `ADMIN_PASSWORD` in `.env`) and restart. It has to differ from the value that was there before: each one is applied only once, so that restarts don't undo a password you changed under **Account**.
 
 **I turned off password sign-in and my SSO is broken.** Add the variable `FORCE_PASSWORD_LOGIN=true`, restart, sign in with the password form, fix the provider under **Admin, Settings**, then remove the variable.
 

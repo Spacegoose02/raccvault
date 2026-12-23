@@ -31,7 +31,27 @@ type davUserKey struct{}
 type davUser struct {
 	u        *User
 	readOnly bool
+	failed   int // status to report when storing an upload fails (0 = the default)
 }
+
+// davWriter reports why it refused an upload here, because the webdav
+// package answers every write error with 405.
+type davResponse struct {
+	http.ResponseWriter
+	du *davUser
+}
+
+func (w davResponse) WriteHeader(code int) {
+	if code >= 400 && w.du.failed != 0 {
+		code = w.du.failed
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+var (
+	errDavQuota      = errors.New("not enough storage left")
+	errDavIncomplete = errors.New("upload didn't finish")
+)
 
 func (a *App) davHandler() http.Handler {
 	h := &webdav.Handler{
@@ -70,7 +90,7 @@ func (a *App) davHandler() http.Handler {
 				}
 			}
 		}
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), davUserKey{}, du)))
+		h.ServeHTTP(davResponse{w, du}, r.WithContext(context.WithValue(r.Context(), davUserKey{}, du)))
 	})
 }
 
@@ -264,7 +284,17 @@ func (fsys *davFS) OpenFile(ctx context.Context, name string, flag int, perm os.
 		if err != nil {
 			return nil, err
 		}
-		return &davWriter{File: tmp, fsys: fsys, owner: davCtxUser(ctx), folder: parent, name: base}, nil
+		dw := &davWriter{File: tmp, fsys: fsys, du: ctx.Value(davUserKey{}).(*davUser), folder: parent, name: base, room: -1}
+		if q := fsys.a.quotaBytes(dw.du.u); q > 0 {
+			used, err := fsys.a.store.usedBytes(dw.du.u.ID)
+			if err != nil {
+				tmp.Close()
+				os.Remove(tmp.Name())
+				return nil, err
+			}
+			dw.room = max(q-used, 0)
+		}
+		return dw, nil
 	}
 	it, err := fsys.lookup(ctx, name)
 	if err != nil {
@@ -456,14 +486,45 @@ func (d *davDir) Readdir(count int) ([]os.FileInfo, error) {
 // cancelled copy never leaves a half-written file behind.
 type davWriter struct {
 	*os.File
-	fsys    *davFS
-	owner   *User
-	folder  *string
-	name    string
-	written bool
+	fsys   *davFS
+	du     *davUser
+	folder *string
+	name   string
+	room   int64 // bytes left in the owner's quota; -1 = unlimited
+	err    error // why the content is incomplete; Close then stores nothing
 }
 
-func (w *davWriter) Write(p []byte) (int, error)        { w.written = true; return w.File.Write(p) }
+func (w *davWriter) Write(p []byte) (int, error) {
+	if w.room >= 0 {
+		if int64(len(p)) > w.room {
+			w.err = errDavQuota
+			w.du.failed = http.StatusInsufficientStorage
+			return 0, w.err
+		}
+		w.room -= int64(len(p))
+	}
+	n, err := w.File.Write(p)
+	if err != nil {
+		w.err = err
+	}
+	return n, err
+}
+
+// ReadFrom is what io.Copy uses. It notices when the source breaks off, which
+// Close alone can't tell from a normal end of file.
+func (w *davWriter) ReadFrom(r io.Reader) (int64, error) {
+	n, err := io.Copy(struct{ io.Writer }{w}, r)
+	if err != nil && w.err == nil {
+		w.err = errors.Join(errDavIncomplete, err)
+		w.du.failed = http.StatusBadRequest
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			w.du.failed = http.StatusRequestEntityTooLarge
+		}
+	}
+	return n, err
+}
+
 func (w *davWriter) Readdir(int) ([]os.FileInfo, error) { return nil, os.ErrInvalid }
 func (w *davWriter) Stat() (os.FileInfo, error) {
 	fi, err := w.File.Stat()
@@ -476,23 +537,21 @@ func (w *davWriter) Stat() (os.FileInfo, error) {
 func (w *davWriter) Close() error {
 	tmp := w.File.Name()
 	defer os.Remove(tmp)
-	if _, err := w.File.Seek(0, io.SeekStart); err != nil {
-		w.File.Close()
-		return err
-	}
 	defer w.File.Close()
-	a := w.fsys.a
-	f, err := a.saveStream(w.File, w.name, w.owner.ID, w.folder, nil)
-	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			return os.ErrPermission
-		}
+	if w.err != nil {
+		return w.err
+	}
+	if _, err := w.File.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	a.auditAs(nil, w.owner.ID, w.owner.Username, "file.upload", f.Name, humanSize(f.Size)+" via WebDAV")
+	a, owner := w.fsys.a, w.du.u
+	f, err := a.saveStream(w.File, w.name, owner.ID, w.folder, nil)
+	if err != nil {
+		return err
+	}
+	a.auditAs(nil, owner.ID, owner.Username, "file.upload", f.Name, humanSize(f.Size)+" via WebDAV")
 	if !f.unchanged {
-		a.alertQuota(w.owner.ID, f.Size)
+		a.alertQuota(owner.ID, f.Size)
 	}
 	return nil
 }

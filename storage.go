@@ -2,12 +2,11 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+	"sync"
 )
 
 // migrateBlobs moves files from the old per-id layout (files/<id>) into
@@ -66,9 +65,54 @@ func (a *App) storeBlob(tmp, sha string) error {
 	return os.Rename(tmp, dst)
 }
 
+// blobGuard keeps file records and stored content in step. mu covers every
+// step that adds, renames or releases content, so a blob can't be deleted
+// between an upload finding it and recording it. While hold is above zero (a
+// backup or check is reading) deletions wait in deferred.
+type blobGuard struct {
+	mu       sync.Mutex
+	hold     int
+	deferred map[string]bool
+}
+
+// holdBlobs postpones deleting stored content until the returned function is
+// called, so a backup can copy everything its database snapshot refers to.
+func (a *App) holdBlobs() func() {
+	g := &a.blobs
+	g.mu.Lock()
+	g.hold++
+	g.mu.Unlock()
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.hold--; g.hold > 0 {
+			return
+		}
+		due := g.deferred
+		g.deferred = nil
+		for sha := range due {
+			a.releaseBlobLocked(sha)
+		}
+	}
+}
+
 // releaseBlob deletes a blob once nothing references it any more.
 func (a *App) releaseBlob(sha string) {
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
+	a.releaseBlobLocked(sha)
+}
+
+// releaseBlobLocked is releaseBlob for callers already holding blobs.mu.
+func (a *App) releaseBlobLocked(sha string) {
 	if sha == "" {
+		return
+	}
+	if a.blobs.hold > 0 {
+		if a.blobs.deferred == nil {
+			a.blobs.deferred = map[string]bool{}
+		}
+		a.blobs.deferred[sha] = true
 		return
 	}
 	inUse, err := a.store.blobInUse(sha)
@@ -117,6 +161,8 @@ func (a *App) checkQuota(w http.ResponseWriter, ownerID, size int64) bool {
 // replace existing content (a stranger must not be able to change what your
 // share links serve); they get a unique name instead.
 func (a *App) commitFile(tmp string, f *File) (*File, error) {
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
 	if err := a.storeBlob(tmp, f.SHA256); err != nil {
 		return nil, err
 	}
@@ -130,15 +176,11 @@ func (a *App) commitFile(tmp string, f *File) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if existing != nil && f.RequestID != nil {
-		ext := filepath.Ext(f.Name)
-		base := strings.TrimSuffix(f.Name, ext)
-		for i := 2; existing != nil; i++ {
-			f.Name = fmt.Sprintf("%s (%d)%s", base, i, ext)
-			if existing, err = a.store.findSibling(f.OwnerID, f.FolderID, f.Name); err != nil {
-				return nil, err
-			}
+	if existing != nil && (f.RequestID != nil || f.keepBoth) {
+		if f.Name, err = a.store.freeFileName(f.OwnerID, f.FolderID, f.Name); err != nil {
+			return nil, err
 		}
+		existing = nil
 	}
 	if existing != nil && existing.SHA256 == f.SHA256 {
 		existing.unchanged = true
@@ -150,7 +192,7 @@ func (a *App) commitFile(tmp string, f *File) (*File, error) {
 			return nil, err
 		}
 		for _, sha := range dropped {
-			a.releaseBlob(sha)
+			a.releaseBlobLocked(sha)
 		}
 		if f.Scan == "pending" {
 			a.store.setScan(existing.ID, "pending", "")
@@ -159,7 +201,7 @@ func (a *App) commitFile(tmp string, f *File) (*File, error) {
 		return a.store.getFile(existing.ID)
 	}
 	if err := a.store.insertFile(f); err != nil {
-		a.releaseBlob(f.SHA256)
+		a.releaseBlobLocked(f.SHA256)
 		return nil, err
 	}
 	a.kick()

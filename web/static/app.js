@@ -164,6 +164,8 @@ function loadAccount() {
   $('#n-security-admin').hidden = !u.is_admin;
   $('#account-mail-off').hidden = !!config.email_enabled;
   $('#account-error').textContent = ''; $('#account-status').textContent = '';
+  $('#password-card').hidden = !u.has_password; $('#password-card').reset();
+  $('#password-error').textContent = ''; $('#password-status').textContent = '';
   $('#token-new').hidden = true;
   loadTokens();
   load2FA();
@@ -185,6 +187,17 @@ $('#account-form').addEventListener('submit', async (e) => {
     $('#username').textContent = config.user.display_name || config.user.username;
     $('#account-status').textContent = 'Saved ✓'; $('#account-status').className = 'small ok';
   } catch (err) { $('#account-error').textContent = err.message; }
+});
+
+$('#password-card').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, error = $('#password-error');
+  error.textContent = ''; $('#password-status').textContent = '';
+  if (f.next.value !== f.again.value) { error.textContent = "The new passwords don't match."; return; }
+  try {
+    await api('POST', '/api/me/password', { current: f.current.value, new: f.next.value });
+    f.reset(); $('#password-status').textContent = 'Changed ✓';
+  } catch (err) { error.textContent = err.message; }
 });
 
 // ---------- two-factor ----------

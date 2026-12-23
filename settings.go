@@ -17,6 +17,7 @@ import (
 // Environment variables only seed them on first start.
 type Settings struct {
 	PublicURL      string         `json:"public_url"`
+	TrustedProxies string         `json:"trusted_proxies"` // reverse proxies whose X-Forwarded-For is believed
 	PasswordLogin  bool           `json:"password_login"`
 	Providers      []OIDCProvider `json:"providers"`
 	ForwardAuth    ForwardAuth    `json:"forward_auth"`
@@ -42,6 +43,10 @@ type OIDCProvider struct {
 	AutoCreate   bool   `json:"auto_create"`
 	ShowOnLogin  bool   `json:"show_on_login"`
 	AdminGroups  string `json:"admin_groups"`
+	// MatchAccounts links a first sign-in to an existing account with the
+	// same username or unverified email. Only safe when people can't choose
+	// those themselves at the provider.
+	MatchAccounts bool `json:"match_accounts"`
 }
 
 type ForwardAuth struct {
@@ -62,7 +67,8 @@ type ClamAV struct {
 type settingsCache struct {
 	mu      sync.RWMutex
 	s       Settings
-	trusted []*net.IPNet
+	trusted []*net.IPNet // may sign people in with a header
+	proxies []*net.IPNet // may say who the client is: trusted plus TrustedProxies
 }
 
 func (a *App) settings() Settings {
@@ -105,17 +111,18 @@ func parseCIDRs(list string) ([]*net.IPNet, error) {
 // configured that way) the first time the app starts.
 func defaultSettings(cfg Config) Settings {
 	s := Settings{
-		PublicURL:     cfg.PublicURL,
-		PasswordLogin: !cfg.DisableLocalLogin,
-		Providers:     []OIDCProvider{},
-		Libraries:     []Library{},
-		Backup:        BackupSettings{Keep: 7, IntervalHours: 24, CheckDays: 7},
-		MaxUploadMB:   cfg.MaxUploadBytes >> 20,
-		TrashDays:     cfg.TrashDays,
-		MaxVersions:   10,
-		AuditDays:     90,
-		ClamAV:        ClamAV{Address: "clamav:3310", OnInfected: "block"},
-		SMTP:          SMTP{Port: 587, Security: "starttls"},
+		PublicURL:      cfg.PublicURL,
+		TrustedProxies: cfg.TrustedProxies,
+		PasswordLogin:  !cfg.DisableLocalLogin,
+		Providers:      []OIDCProvider{},
+		Libraries:      []Library{},
+		Backup:         BackupSettings{Keep: 7, IntervalHours: 24, CheckDays: 7},
+		MaxUploadMB:    cfg.MaxUploadBytes >> 20,
+		TrashDays:      cfg.TrashDays,
+		MaxVersions:    10,
+		AuditDays:      90,
+		ClamAV:         ClamAV{Address: "clamav:3310", OnInfected: "block"},
+		SMTP:           SMTP{Port: 587, Security: "starttls"},
 	}
 	if cfg.ProxyHeader != "" {
 		s.ForwardAuth = ForwardAuth{Enabled: true, Header: cfg.ProxyHeader, TrustedProxies: cfg.TrustedProxies,
@@ -153,11 +160,16 @@ func (a *App) applySettings(s Settings) error {
 			log.Printf("warning: header SSO is on but no trusted proxies are set; it stays inactive")
 		}
 	}
+	proxies, err := parseCIDRs(s.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	proxies = append(proxies, trusted...)
 	if s.Providers == nil {
 		s.Providers = []OIDCProvider{}
 	}
 	a.sc.mu.Lock()
-	a.sc.s, a.sc.trusted = s, trusted
+	a.sc.s, a.sc.trusted, a.sc.proxies = s, trusted, proxies
 	a.sc.mu.Unlock()
 	a.oidc.reset()
 	return nil
@@ -176,6 +188,10 @@ func (s *Settings) validate(old Settings) error {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return errors.New("public URL must look like https://files.example.com")
 		}
+	}
+	s.TrustedProxies = strings.TrimSpace(s.TrustedProxies)
+	if _, err := parseCIDRs(s.TrustedProxies); err != nil {
+		return fmt.Errorf("reverse proxy addresses: %w", err)
 	}
 	if s.MaxUploadMB < 0 || s.DefaultQuotaMB < 0 || s.TrashDays < 0 || s.MaxVersions < 0 || s.AuditDays < 0 {
 		return errors.New("numbers can't be negative")
@@ -276,7 +292,9 @@ func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request, u *User)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings":       a.settings().redacted(),
 		"redirect_uri":   a.baseURL(r) + "/auth/oidc/callback",
-		"your_ip":        clientIP(r),
+		"your_ip":        peerIP(r),
+		"client_ip":      clientIP(r),
+		"unknown_proxy":  r.Header.Get("X-Forwarded-For") != "" && clientIP(r) == peerIP(r),
 		"force_password": os.Getenv("FORCE_PASSWORD_LOGIN") == "true",
 		"library_root":   a.cfg.LibraryRoot,
 		"library_dirs":   a.libraryDirs(),

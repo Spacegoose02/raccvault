@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a full review of the code. No database migration. Update the sync app along with the server.
+
+### Before you upgrade
+- **Behind a reverse proxy**: enter its address under Admin, Settings, **Reverse proxy IPs or ranges**. Until then all visitors share one sign-in limit, as before. Settings shows a hint with the address to add.
+- **Single sign-on**: a first sign-in is now linked to an existing account only by an email address the provider has verified. If your provider doesn't verify addresses and you control who has which username there (Tinyauth, for example), turn on **Match existing accounts** for it. Accounts that are already linked keep working.
+- **Read-only API tokens** of admins no longer open the admin API or other people's files, and see only the libraries a regular user would. Scripts that download backups need a full token.
+
+### Fixed: lost files
+- An upload of several files at once that failed part-way could permanently delete an existing file it had already updated, versions included. Files are now stored only once all of them have arrived.
+- The sync app took a file it couldn't read (open in another program, no permission) for a deleted one and trashed it on the server. It now skips it, says so, and tries again next time.
+- A WebDAV copy that broke off was saved as the current version. It's now discarded.
+- Backups could miss files uploaded while they ran, and still pass the restore check. Each backup now holds exactly what its copy of the database needs.
+
+### Fixed: security
+- Read-only API tokens of admins could download the full backup, password hashes included.
+- Someone could take over an account through single sign-on by picking the same username, or an unverified email address, at the provider.
+- Download limits on share links could be bypassed by asking for part of a file. Link checkers no longer use up one-time links, and an interrupted download can be resumed for 24 hours in the browser that started it.
+- Changing a password now signs that user out everywhere else. API tokens keep working until revoked.
+- `ADMIN_PASSWORD` is applied once per value, so a restart no longer undoes a password changed in the app. To reset a forgotten password, set a value you haven't used last time.
+
+### Fixed: everything else
+- Request links refused the 11th file within a minute.
+- Sign-in and upload limits and the activity log can now go by each visitor's own address behind a reverse proxy.
+- Emails about failed backups said "Malware found". A failing scheduled backup is also retried hourly instead of every ten minutes.
+- Renaming, moving or restoring could leave two items with the same name in a folder.
+- Folders deleted on a synced computer came back empty. Deleted folders are now removed on the other side too, if they're empty there.
+- WebDAV and API uploads that don't announce their size ignored storage quotas.
+- Two unnamed pastes within the same minute ended up as versions of one file, so the first link showed the second text.
+
+### New
+- Everyone can change their own password under Account.
+
 ## v1.1.1 (2026-12-10)
 
 Documentation release. No code changes from v1.1.0, so there's no database migration and nothing to do beyond pulling the new tag.

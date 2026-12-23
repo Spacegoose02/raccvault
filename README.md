@@ -41,7 +41,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image runs a
 - **Backups with an integrity check**: scheduled, incremental backups to a folder and/or offsite to S3-compatible storage (Backblaze B2, Wasabi, AWS, R2, MinIO) (only changed files are copied, the last N kept), a one-click downloadable backup, and a check that re-reads every stored file against its SHA-256. Admins are alerted if anything is damaged
 - **Two-factor sign-in** with any authenticator app, plus single-use recovery codes. Admins can reset it for someone who lost their phone
 - **WebDAV**: mount your files as a network drive in Windows Explorer, macOS Finder, Linux file managers, phone file apps or rclone (`/dav/`, sign in with an API token)
-- **API tokens** for scripts and the sync app, full or read-only, with expiry
+- **API tokens** for scripts and the sync app, full or read-only (never admin access), with expiry
 - **My shares**: every share link you've made in one list, with status, downloads and one-click revoke
 - **Email alerts** (optional, any SMTP server): uploads through your request links, downloads of your share links, storage nearly full, malware blocked. Each person picks their own; bursts arrive as one email
 - **Installable phone app** (PWA): add RaccVault to your home screen; on Android, share photos and files into it from any app
@@ -97,7 +97,7 @@ Open `http://<unraid-ip>:8080` and sign in as `admin`.
 
 ### Behind a reverse proxy
 
-Set `PUBLIC_URL=https://files.example.com` so share links use your domain, and `SECURE_COOKIES=true` once it is served over HTTPS. Uploads are sent in 16 MB chunks, so the proxy's body size limit only needs to be above that (nginx / SWAG / NPM: `client_max_body_size 32m;` or `0`). Upgrading from an older version migrates the database automatically on start; back up `/data` first if you like.
+Set `PUBLIC_URL=https://files.example.com` so share links use your domain, and `SECURE_COOKIES=true` once it is served over HTTPS. Uploads are sent in 16 MB chunks, so the proxy's body size limit only needs to be above that (nginx / SWAG / NPM: `client_max_body_size 32m;` or `0`). Then enter the proxy's address, or its Docker network such as `172.18.0.0/16`, in **Admin, Settings** under **Reverse proxy IPs or ranges**. RaccVault then reads each visitor's address from `X-Forwarded-For`; without it, everyone shares the proxy's address and one sign-in limit. Upgrading from an older version migrates the database automatically on start; back up `/data` first if you like.
 
 ## Settings live in the app
 
@@ -114,7 +114,8 @@ Locked yourself out? Start the container once with `FORCE_PASSWORD_LOGIN=true` t
    - **Client ID** and **Client secret**: from step 1
    - **Extra scopes**: `groups` if you want admin rights from a group
    - **Admin groups**: for example `admins` (optional)
-   - **Create an account for anyone who signs in with it**: on to let any Tinyauth user in, off to only allow people who already have a RaccVault account with the same username or email
+   - **Create an account for anyone who signs in with it**: on to let any Tinyauth user in, off to only allow people who already have a RaccVault account
+   - **Match existing accounts by username or email**: on to link people to the RaccVault account with the same username or email the first time they sign in. Leave it off for providers where people choose their own username or email (Google, public Keycloak realms), or anyone could claim to be `admin`. When off, only a verified email address is matched
    - **Show on the sign-in page**
 3. Save. The sign-in page now has a **Sign in with Tinyauth** button. Once it works you can turn off password sign-in in the same screen.
 
@@ -259,7 +260,7 @@ These seed the in-app settings on first start only, except where noted.
 | Variable | Default | Notes |
 |---|---|---|
 | `ADMIN_USER` | `admin` | Created on first start. You can rename it later in Admin, Users; a later `ADMIN_PASSWORD` then resets the renamed admin instead of making a new one |
-| `ADMIN_PASSWORD` | random, printed in the log | Setting it on a later start resets the password |
+| `ADMIN_PASSWORD` | random, printed in the log | Setting it to a new value on a later start resets the password. A value that was already applied is ignored, so a password changed in the app survives restarts |
 | `DATA_DIR` | `/data` | SQLite database plus `blobs/`, `thumbs/` and `tmp/` |
 | `LISTEN_ADDR` | `:8080` | |
 | `PUBLIC_URL` | empty (uses the browser's address) | Base URL for share links |
@@ -270,7 +271,7 @@ These seed the in-app settings on first start only, except where noted.
 | `UPLOAD_CHUNK_MB` | `16` | Chunk size for resumable uploads. Keep it below your proxy's body limit (Cloudflare: 100 MB) |
 | `TRASH_DAYS` | `30` | Days before trashed items are deleted for good. `0` keeps them until you empty the trash |
 | `AUTH_PROXY_HEADER` | empty (off) | `Remote-User` for Tinyauth / Authelia |
-| `TRUSTED_PROXIES` | empty | Required with `AUTH_PROXY_HEADER`. Comma-separated IPs or CIDRs |
+| `TRUSTED_PROXIES` | empty | Your reverse proxy, as comma-separated IPs or CIDRs, so limits and the activity log see each visitor's own address. Required with `AUTH_PROXY_HEADER` |
 | `AUTH_PROXY_ADMINS` | empty | Comma-separated SSO usernames that are admins |
 | `AUTH_PROXY_ADMIN_GROUPS` | empty | Comma-separated groups (from `Remote-Groups`) that are admins |
 | `AUTH_LOGOUT_URL` | empty | Where "Log out" sends SSO users |
