@@ -69,7 +69,7 @@ Single Go binary, SQLite database, files stored on disk. The Docker image runs a
 
 The full walkthrough, with screenshots, is in **[docs/unraid.md](docs/unraid.md)**. The short version:
 
-Prebuilt image (amd64 and arm64): **`ghcr.io/spacegoose02/raccvault:latest`**, or pin a release such as `ghcr.io/spacegoose02/raccvault:1.1.1`. The Unraid template and `docker-compose.yml` use it, so the build steps below are only needed to run your own changes.
+Prebuilt image (amd64 and arm64): **`ghcr.io/spacegoose02/raccvault:latest`**, or pin a release such as `ghcr.io/spacegoose02/raccvault:1.1.2`. The Unraid template and `docker-compose.yml` use it, so the build steps below are only needed to run your own changes.
 
 ### Option A: Unraid Docker template
 
@@ -77,8 +77,8 @@ Prebuilt image (amd64 and arm64): **`ghcr.io/spacegoose02/raccvault:latest`**, o
 mkdir -p /mnt/user/appdata/raccvault-src /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
 chown -R 99:100 /mnt/user/appdata/raccvault /mnt/user/backups/raccvault
 cd /mnt/user/appdata/raccvault-src
-wget -qO- https://github.com/Spacegoose02/raccvault/archive/refs/tags/v1.1.1.tar.gz | tar xz --strip-components=1
-docker build --build-arg VERSION=1.1.1 -t raccvault:1.1.1 .
+wget -qO- https://github.com/Spacegoose02/raccvault/archive/refs/tags/v1.1.2.tar.gz | tar xz --strip-components=1
+docker build --build-arg VERSION=1.1.2 -t raccvault:1.1.2 .
 cp unraid/raccvault.xml /boot/config/plugins/dockerMan/templates-user/my-raccvault.xml
 ```
 
@@ -183,14 +183,14 @@ Stop RaccVault, then run the restore from the same image with the same volumes:
 
 ```sh
 # check a backup without changing anything
-docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.1.1 verify-backup -from /backups
+docker run --rm -v /mnt/user/backups/raccvault:/backups:ro raccvault:1.1.2 verify-backup -from /backups
 # restore the newest backup into /data (the current database is kept as raccvault.db.before-restore)
 docker run --rm -v /mnt/user/appdata/raccvault:/data -v /mnt/user/backups/raccvault:/backups:ro \
-  raccvault:1.1.1 restore -from /backups -force
+  raccvault:1.1.2 restore -from /backups -force
 # or restore a downloaded .tar, or pick an older snapshot with -snapshot <name>
 # or restore straight from S3 (S3_REGION, S3_PREFIX and S3_PATH_STYLE=1 if you use them)
 docker run --rm -v /mnt/user/appdata/raccvault:/data -e S3_ENDPOINT=https://s3.us-west-004.backblazeb2.com \
-  -e S3_BUCKET=my-backups -e S3_ACCESS_KEY=... -e S3_SECRET_KEY=... raccvault:1.1.1 restore -s3 -force
+  -e S3_BUCKET=my-backups -e S3_ACCESS_KEY=... -e S3_SECRET_KEY=... raccvault:1.1.2 restore -s3 -force
 ```
 
 Restoring verifies every file before it writes anything, and stops if the backup itself is damaged.

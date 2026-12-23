@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.2 (2026-12-23)
 
 Fixes from a full review of the code. No database migration. Update the sync app along with the server.
 
@@ -20,7 +20,7 @@ Fixes from a full review of the code. No database migration. Update the sync app
 - Someone could take over an account through single sign-on by picking the same username, or an unverified email address, at the provider.
 - Download limits on share links could be bypassed by asking for part of a file. Link checkers no longer use up one-time links, and an interrupted download can be resumed for 24 hours in the browser that started it.
 - Changing a password now signs that user out everywhere else. API tokens keep working until revoked.
-- `ADMIN_PASSWORD` is applied once per value, so a restart no longer undoes a password changed in the app. To reset a forgotten password, set a value you haven't used last time.
+- `ADMIN_PASSWORD` is applied once per value, so a restart no longer undoes a password changed in the app. To reset a forgotten password, set it to something other than its last value.
 
 ### Fixed: everything else
 - Request links refused the 11th file within a minute.
