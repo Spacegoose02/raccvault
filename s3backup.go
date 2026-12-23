@@ -22,7 +22,12 @@ import (
 
 func (a *App) backupToS3(ctx context.Context, cfg S3Settings, progress func(done, total int)) (*BackupResult, error) {
 	c := newS3(cfg)
-	m, err := a.manifest()
+	defer a.holdBlobs()()
+	// The database copy is taken first and sent last: it must match the files
+	// sent before it, however long that takes.
+	tmp := filepath.Join(a.cfg.DataDir, "tmp", "s3-"+randomToken(6)+".db")
+	defer os.Remove(tmp)
+	m, err := a.snapshot(tmp)
 	if err != nil {
 		return nil, err
 	}
@@ -57,11 +62,6 @@ func (a *App) backupToS3(ctx context.Context, cfg S3Settings, progress func(done
 		}
 		res.Copied++
 		res.CopiedSize += b.Size
-	}
-	tmp := filepath.Join(a.cfg.DataDir, "tmp", "s3-"+randomToken(6)+".db")
-	defer os.Remove(tmp)
-	if err := a.store.snapshotDB(tmp); err != nil {
-		return res, err
 	}
 	if err := c.putFile(ctx, "snapshots/"+name+"/raccvault.db", tmp); err != nil {
 		return res, err

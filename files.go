@@ -149,10 +149,12 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 	if !ok {
 		return
 	}
-	if max := a.settings().maxUploadBytes(); max > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)
+	if limit := a.settings().maxUploadBytes(); limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	}
-	if !a.checkQuota(w, u.ID, r.ContentLength) {
+	// The size is unknown (-1) when the client streams; the real total is
+	// checked again below.
+	if !a.checkQuota(w, u.ID, max(r.ContentLength, 0)) {
 		return
 	}
 	mr, err := r.MultipartReader()
@@ -160,14 +162,21 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 		httpError(w, http.StatusBadRequest, "expected multipart/form-data")
 		return
 	}
-	var saved []*File
+	// Receive everything before storing anything, so a request that breaks
+	// off halfway changes nothing.
+	var parts []*stagedFile
+	defer func() {
+		for _, p := range parts {
+			os.Remove(p.path) // no-op once stored
+		}
+	}()
+	var size int64
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			a.discard(saved)
 			uploadErr(w, err)
 			return
 		}
@@ -175,18 +184,30 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request, u *User) {
 			part.Close()
 			continue
 		}
-		f, err := a.saveStream(part, part.FileName(), u.ID, folderID, expires)
+		p, err := a.stage(part, part.FileName())
 		part.Close()
 		if err != nil {
-			a.discard(saved)
 			uploadErr(w, err)
 			return
 		}
-		saved = append(saved, f)
+		parts = append(parts, p)
+		size += p.size
 	}
-	if len(saved) == 0 {
+	if len(parts) == 0 {
 		httpError(w, http.StatusBadRequest, "no file in upload (field name must be 'file')")
 		return
+	}
+	if !a.checkQuota(w, u.ID, size) {
+		return
+	}
+	var saved []*File
+	for _, p := range parts {
+		f, err := a.commitStaged(p, u.ID, folderID, expires, false)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		saved = append(saved, f)
 	}
 	var total int64
 	for _, s := range saved {
@@ -208,31 +229,46 @@ func uploadErr(w http.ResponseWriter, err error) {
 	serverError(w, err)
 }
 
-func (a *App) discard(files []*File) {
-	for _, f := range files {
-		a.purgeFile(f.ID)
-	}
+// stagedFile is received content in a temp file, not yet part of anyone's files.
+type stagedFile struct {
+	path, name, sha string
+	size            int64
 }
 
-// saveStream streams a reader to disk while hashing it, then records it.
-func (a *App) saveStream(src io.Reader, filename string, ownerID int64, folderID *string, expires *int64) (*File, error) {
+// stage streams a reader to a temp file while hashing it. The caller removes
+// the temp file if it doesn't commit it.
+func (a *App) stage(src io.Reader, filename string) (*stagedFile, error) {
 	tmp, err := os.CreateTemp(filepath.Join(a.cfg.DataDir, "tmp"), "stream-*")
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name()) // no-op after successful rename
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(tmp, h), src)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
+		os.Remove(tmp.Name())
 		return nil, err
 	}
-	name := sanitizeName(filename)
-	f := &File{ID: randomToken(12), OwnerID: ownerID, FolderID: folderID, Name: name, Size: n,
-		SHA256: hex.EncodeToString(h.Sum(nil)), Mime: detectMime(name), CreatedAt: now(), ExpiresAt: expires}
-	return a.commitFile(tmp.Name(), f)
+	return &stagedFile{path: tmp.Name(), name: sanitizeName(filename), sha: hex.EncodeToString(h.Sum(nil)), size: n}, nil
+}
+
+// commitStaged records staged content as a file. With keepBoth, a file that
+// already has the name is left alone and the new one gets a free name.
+func (a *App) commitStaged(p *stagedFile, ownerID int64, folderID *string, expires *int64, keepBoth bool) (*File, error) {
+	defer os.Remove(p.path) // no-op after successful rename
+	return a.commitFile(p.path, &File{ID: randomToken(12), OwnerID: ownerID, FolderID: folderID, Name: p.name, Size: p.size,
+		SHA256: p.sha, Mime: detectMime(p.name), CreatedAt: now(), ExpiresAt: expires, keepBoth: keepBoth})
+}
+
+// saveStream stages a reader and records it in one go.
+func (a *App) saveStream(src io.Reader, filename string, ownerID int64, folderID *string, expires *int64) (*File, error) {
+	p, err := a.stage(src, filename)
+	if err != nil {
+		return nil, err
+	}
+	return a.commitStaged(p, ownerID, folderID, expires, false)
 }
 
 func (a *App) handleUpdateFile(w http.ResponseWriter, r *http.Request, u *User) {
@@ -259,6 +295,19 @@ func (a *App) handleUpdateFile(w http.ResponseWriter, r *http.Request, u *User) 
 	if body.FolderID != nil {
 		var ok bool
 		if folder, ok = a.destFolder(w, *body.FolderID, u); !ok {
+			return
+		}
+	}
+	a.blobs.mu.Lock()
+	defer a.blobs.mu.Unlock()
+	if name != f.Name || !sameFolder(folder, f.FolderID) {
+		other, err := a.store.findSibling(f.OwnerID, folder, name)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if other != nil && other.ID != f.ID {
+			httpError(w, http.StatusConflict, "there's already a file called \""+name+"\" there")
 			return
 		}
 	}

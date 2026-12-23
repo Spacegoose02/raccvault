@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -62,6 +63,7 @@ func init() { migrations = append(migrations, migrationV3) }
 var (
 	errNoAccount = errors.New("no account")
 	errDisabled  = errors.New("account disabled")
+	errNotLinked = errors.New("existing account isn't linked")
 )
 
 // ---------- settings ----------
@@ -206,6 +208,13 @@ func (s *Store) updateUser(id int64, up userUpdate) error {
 	return nil
 }
 
+// endSessions signs a user out everywhere, except in the session whose
+// cookie value is keep ("" = no exception).
+func (s *Store) endSessions(userID int64, keep string) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE user_id=? AND token_hash!=?`, userID, hashToken(keep))
+	return err
+}
+
 func (s *Store) countAdmins() (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin=1 AND disabled=0`).Scan(&n)
@@ -222,15 +231,31 @@ func (s *Store) deleteUser(id int64) error {
 	return err
 }
 
+// oidcIdentity is who a provider says has signed in.
+type oidcIdentity struct {
+	Provider, Subject     string
+	Username, Email, Name string
+	EmailVerified         bool
+	Admin                 bool // in one of the provider's admin groups
+}
+
 // resolveOIDCUser maps an OIDC identity to a local account: an existing
-// link, else a user with the same username or email, else (if allowed) a new
-// account.
-func (s *Store) resolveOIDCUser(provider, sub, username, email, name string, admin, autoCreate bool) (*User, error) {
+// link, else a user with the same verified email, else (if allowed) a new
+// account. A user with the same username or an unverified email only counts
+// with matchAny: at many providers people pick those themselves, so anyone
+// could claim to be "admin".
+func (s *Store) resolveOIDCUser(id oidcIdentity, autoCreate, matchAny bool) (*User, error) {
+	provider, sub, username, email, name, admin := id.Provider, id.Subject, id.Username, id.Email, id.Name, id.Admin
 	var uid int64
 	err := s.db.QueryRow(`SELECT user_id FROM user_identities WHERE provider_id=? AND subject=?`, provider, sub).Scan(&uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = s.db.QueryRow(`SELECT id FROM users WHERE (?!='' AND username=? COLLATE NOCASE) OR (?!='' AND email=? COLLATE NOCASE) ORDER BY id LIMIT 1`,
-			username, username, email, email).Scan(&uid)
+		var byEmail bool
+		err = s.db.QueryRow(`SELECT id, ?!='' AND email=? COLLATE NOCASE AS by_email FROM users
+			WHERE (?!='' AND username=? COLLATE NOCASE) OR by_email ORDER BY by_email DESC, id LIMIT 1`,
+			email, email, username, username).Scan(&uid, &byEmail)
+		if err == nil && !matchAny && !(byEmail && id.EmailVerified) {
+			return nil, errNotLinked
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			if !autoCreate {
 				return nil, errNoAccount
@@ -470,6 +495,42 @@ func (s *Store) findSibling(ownerID int64, folderID *string, name string) (*File
 		return nil, nil
 	}
 	return f, err
+}
+
+// childFolder finds a live folder by name inside parent (nil = top level).
+func (s *Store) childFolder(ownerID int64, parent *string, name string) (string, error) {
+	ids, err := s.ids(`SELECT id FROM folders WHERE owner_id=? AND parent_id IS ? AND name=? AND deleted_at IS NULL LIMIT 1`,
+		ownerID, parent, name)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	return ids[0], nil
+}
+
+// freeName returns name, or "name (2).ext", "name (3).ext"... when taken.
+func freeName(name, ext string, taken func(string) (bool, error)) (string, error) {
+	base, try := strings.TrimSuffix(name, ext), name
+	for i := 2; ; i++ {
+		used, err := taken(try)
+		if err != nil || !used {
+			return try, err
+		}
+		try = fmt.Sprintf("%s (%d)%s", base, i, ext)
+	}
+}
+
+func (s *Store) freeFileName(ownerID int64, folder *string, name string) (string, error) {
+	return freeName(name, filepath.Ext(name), func(n string) (bool, error) {
+		f, err := s.findSibling(ownerID, folder, n)
+		return f != nil, err
+	})
+}
+
+func (s *Store) freeFolderName(ownerID int64, parent *string, name string) (string, error) {
+	return freeName(name, "", func(n string) (bool, error) {
+		id, err := s.childFolder(ownerID, parent, n)
+		return id != "", err
+	})
 }
 
 type Version struct {

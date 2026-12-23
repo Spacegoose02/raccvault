@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,8 +83,10 @@ func (b *BackupSettings) validate(dataDir string) error {
 }
 
 // referencedBlobs lists every blob a file or version needs.
-func (s *Store) referencedBlobs() ([]manifestBlob, int64, error) {
-	rows, err := s.db.Query(`SELECT sha256, MAX(size) FROM (
+func (s *Store) referencedBlobs() ([]manifestBlob, int64, error) { return referencedBlobs(s.db) }
+
+func referencedBlobs(db *sql.DB) ([]manifestBlob, int64, error) {
+	rows, err := db.Query(`SELECT sha256, MAX(size) FROM (
 			SELECT sha256, size FROM files UNION ALL SELECT sha256, size FROM file_versions
 		) GROUP BY sha256 ORDER BY sha256`)
 	if err != nil {
@@ -99,8 +102,12 @@ func (s *Store) referencedBlobs() ([]manifestBlob, int64, error) {
 		out = append(out, b)
 	}
 	var files int64
-	s.db.QueryRow(`SELECT COUNT(*) FROM files`).Scan(&files)
-	return out, files, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	rows.Close()
+	err = db.QueryRow(`SELECT COUNT(*) FROM files`).Scan(&files)
+	return out, files, err
 }
 
 // snapshotDB writes a consistent copy of the live database.
@@ -110,12 +117,27 @@ func (s *Store) snapshotDB(dst string) error {
 	return err
 }
 
-func (a *App) manifest() (*Manifest, error) {
-	blobs, files, err := a.store.referencedBlobs()
+// snapshot copies the live database to dst and lists what that copy needs.
+// The list comes from the copy, not the live database, so files added while a
+// backup runs can't end up in one but not the other. Callers hold the blobs
+// (holdBlobs) from before the snapshot until they've copied everything.
+func (a *App) snapshot(dst string) (*Manifest, error) {
+	if err := a.store.snapshotDB(dst); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+dst+"?mode=ro&immutable=1")
 	if err != nil {
 		return nil, err
 	}
-	schema, _ := a.store.getSetting("schema_version")
+	defer db.Close()
+	blobs, files, err := referencedBlobs(db)
+	if err != nil {
+		return nil, err
+	}
+	var schema string
+	if err := db.QueryRow(`SELECT value FROM settings WHERE key='schema_version'`).Scan(&schema); err != nil {
+		return nil, err
+	}
 	m := &Manifest{App: "raccvault", Version: version, Schema: schema, CreatedAt: now(), Files: files, Blobs: blobs}
 	for _, b := range blobs {
 		m.Bytes += b.Size
@@ -177,10 +199,7 @@ type BackupResult struct {
 
 // backupToDir runs one incremental backup into dir.
 func (a *App) backupToDir(ctx context.Context, dir string, keep int, progress func(done, total int)) (*BackupResult, error) {
-	m, err := a.manifest()
-	if err != nil {
-		return nil, err
-	}
+	defer a.holdBlobs()()
 	if err := os.MkdirAll(filepath.Join(dir, "snapshots"), 0o750); err != nil {
 		return nil, err
 	}
@@ -201,7 +220,8 @@ func (a *App) backupToDir(ctx context.Context, dir string, keep int, progress fu
 		os.RemoveAll(snap) // never leave a half-written snapshot that looks complete
 		return res, err
 	}
-	if err := a.store.snapshotDB(filepath.Join(snap, "raccvault.db")); err != nil {
+	m, err := a.snapshot(filepath.Join(snap, "raccvault.db"))
+	if err != nil {
 		return fail(err)
 	}
 	for i, b := range m.Blobs {
@@ -311,6 +331,7 @@ type CheckResult struct {
 
 // checkIntegrity re-reads every stored file and compares it with its SHA-256.
 func (a *App) checkIntegrity(ctx context.Context, progress func(done, total int)) (*CheckResult, error) {
+	defer a.holdBlobs()() // files deleted during the check aren't "missing"
 	res := &CheckResult{At: now(), Problems: []string{}}
 	var dbCheck string
 	if err := a.store.db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&dbCheck); err != nil {
@@ -368,15 +389,16 @@ func (s *Store) blobOwners(sha string) string {
 
 type maintJob struct {
 	mu         sync.Mutex
-	Running    string        `json:"running"` // "", "backup" or "check"
-	Done       int           `json:"done"`
-	Total      int           `json:"total"`
-	LastCheck  *CheckResult  `json:"last_check"`
-	LastBack   *BackupResult `json:"last_backup"`
-	LastBackAt int64         `json:"last_backup_at"`
-	LastS3     *BackupResult `json:"last_s3"`
-	LastS3At   int64         `json:"last_s3_at"`
-	LastError  string        `json:"last_error"`
+	Running    string           `json:"running"` // "", "backup" or "check"
+	Done       int              `json:"done"`
+	Total      int              `json:"total"`
+	LastCheck  *CheckResult     `json:"last_check"`
+	LastBack   *BackupResult    `json:"last_backup"`
+	LastBackAt int64            `json:"last_backup_at"`
+	LastS3     *BackupResult    `json:"last_s3"`
+	LastS3At   int64            `json:"last_s3_at"`
+	LastError  string           `json:"last_error"`
+	tried      map[string]int64 // when each scheduled job was last started
 }
 
 // startJob runs a backup or check in the background, one at a time.
@@ -421,7 +443,7 @@ func (a *App) runJob(kind string) {
 			detail := "all good"
 			if len(res.Problems) > 0 {
 				detail = plural(len(res.Problems), "problem", "problems")
-				a.alertIntegrity(res.Problems)
+				a.alertIntegrity("Integrity check found "+detail, res.Problems)
 			}
 			a.auditAs(nil, 0, "", "integrity.check", plural(res.Blobs, "file", "files")+" checked", detail)
 		}
@@ -441,7 +463,7 @@ func (a *App) runJob(kind string) {
 				detail := fmt.Sprintf("S3: %d new files (%s), %d unchanged", res.Copied, humanSize(res.CopiedSize), res.Reused)
 				if len(res.Problems) > 0 {
 					detail += ", " + plural(len(res.Problems), "problem", "problems")
-					a.alertIntegrity(res.Problems)
+					a.alertIntegrity("The S3 backup is missing some files", res.Problems)
 				}
 				a.auditAs(nil, 0, "", "backup.done", res.Snapshot, detail)
 			} else {
@@ -463,7 +485,7 @@ func (a *App) runJob(kind string) {
 			detail := fmt.Sprintf("%d new files (%s), %d unchanged", res.Copied, humanSize(res.CopiedSize), res.Reused)
 			if len(res.Problems) > 0 {
 				detail += ", " + plural(len(res.Problems), "problem", "problems")
-				a.alertIntegrity(res.Problems)
+				a.alertIntegrity("The backup is missing some files", res.Problems)
 			}
 			a.auditAs(nil, 0, "", "backup.done", res.Snapshot, detail)
 		}
@@ -477,15 +499,15 @@ func (a *App) runJob(kind string) {
 	if err != nil {
 		log.Printf("%s: %v", kind, err)
 		a.auditAs(nil, 0, "", kind+".failed", "", err.Error())
-		a.alertIntegrity([]string{kind + " failed: " + err.Error()})
+		a.alertIntegrity(map[string]string{"backup": "Backup failed", "check": "The integrity check couldn't finish"}[kind], []string{err.Error()})
 	}
 }
 
-func (a *App) alertIntegrity(problems []string) {
+func (a *App) alertIntegrity(title string, problems []string) {
 	admins, _ := a.store.admins()
 	for _, ad := range admins {
 		for _, p := range problems {
-			a.alert(ad.ID, "security", "integrity", "", "/#admin/backup", p)
+			a.alert(ad.ID, "integrity", title, title, "/#admin/backup", p)
 		}
 	}
 }
@@ -528,22 +550,47 @@ func (a *App) maintenanceLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		b := a.settings().Backup
-		a.maint.mu.Lock()
-		lastBack, lastCheck := a.maint.LastBackAt, int64(0)
-		if b.Dir == "" {
-			lastBack = a.maint.LastS3At
-		}
-		if a.maint.LastCheck != nil {
-			lastCheck = a.maint.LastCheck.At
-		}
-		a.maint.mu.Unlock()
-		if (b.Dir != "" || b.S3.Enabled) && b.IntervalHours > 0 && now()-lastBack >= int64(b.IntervalHours)*3600 {
-			a.startJob("backup")
-		} else if b.CheckDays > 0 && now()-lastCheck >= int64(b.CheckDays)*86400 {
-			a.startJob("check")
+		if kind := a.dueJob(); kind != "" {
+			a.startJob(kind)
 		}
 	}
+}
+
+// dueJob says which scheduled job should start now, if any. One that fails is
+// tried again after an hour, not at every tick, so admins aren't flooded with
+// failure emails.
+func (a *App) dueJob() string {
+	b := a.settings().Backup
+	j := &a.maint
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.tried == nil {
+		j.tried = map[string]int64{}
+	}
+	due := func(kind string, last, every int64) bool {
+		if now()-last < every || now()-j.tried[kind] < 3600 {
+			return false
+		}
+		j.tried[kind] = now()
+		return true
+	}
+	if j.Running != "" {
+		return ""
+	}
+	lastBack, lastCheck := j.LastBackAt, int64(0)
+	if b.Dir == "" {
+		lastBack = j.LastS3At
+	}
+	if j.LastCheck != nil {
+		lastCheck = j.LastCheck.At
+	}
+	if (b.Dir != "" || b.S3.Enabled) && b.IntervalHours > 0 && due("backup", lastBack, int64(b.IntervalHours)*3600) {
+		return "backup"
+	}
+	if b.CheckDays > 0 && due("check", lastCheck, int64(b.CheckDays)*86400) {
+		return "check"
+	}
+	return ""
 }
 
 // ---------- endpoints ----------
@@ -591,14 +638,11 @@ func (a *App) handleMaintStart(w http.ResponseWriter, r *http.Request, u *User) 
 // handleBackupDownload streams a complete backup as a .tar file: the
 // database snapshot, the manifest, and every blob.
 func (a *App) handleBackupDownload(w http.ResponseWriter, r *http.Request, u *User) {
-	m, err := a.manifest()
-	if err != nil {
-		serverError(w, err)
-		return
-	}
+	defer a.holdBlobs()()
 	tmp := filepath.Join(a.cfg.DataDir, "tmp", "backup-"+randomToken(6)+".db")
 	defer os.Remove(tmp)
-	if err := a.store.snapshotDB(tmp); err != nil {
+	m, err := a.snapshot(tmp)
+	if err != nil {
 		serverError(w, err)
 		return
 	}

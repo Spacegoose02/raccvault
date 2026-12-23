@@ -25,7 +25,8 @@ type App struct {
 	secret   []byte
 	tmpl     *template.Template
 	limiter  *rateLimiter
-	uploadMu sync.Map // upload id -> *sync.Mutex
+	uploads  *rateLimiter // files started through request links
+	uploadMu sync.Map     // upload id -> *sync.Mutex
 	sc       settingsCache
 	oidc     oidcCache
 	work     chan struct{} // wakes background workers (scans, thumbnails)
@@ -35,6 +36,7 @@ type App struct {
 	davCache map[string]davCached
 	maint    maintJob
 	jobs     sync.WaitGroup
+	blobs    blobGuard
 	jobCtx   context.Context
 }
 
@@ -62,7 +64,8 @@ func newApp(cfg Config, store *Store) (*App, error) {
 		return nil, err
 	}
 	a := &App{cfg: cfg, store: store, secret: secret, tmpl: tmpl, limiter: newRateLimiter(10, time.Minute),
-		work: make(chan struct{}, 1)}
+		uploads: newRateLimiter(300, time.Minute),
+		work:    make(chan struct{}, 1)}
 	a.mail.delay = time.Minute
 	a.oidc.reset()
 	if err := a.loadSettings(); err != nil {
@@ -129,6 +132,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/me/2fa/recovery-codes", a.auth(a.handle2FARecovery))
 	mux.HandleFunc("GET /api/me", a.auth(a.handleMe))
 	mux.HandleFunc("PATCH /api/me", a.auth(a.handleUpdateMe))
+	mux.HandleFunc("POST /api/me/password", a.auth(a.handleChangePassword))
 	mux.HandleFunc("POST /api/pastes", a.auth(a.handleCreatePaste))
 	mux.HandleFunc("GET /api/me/encryption", a.auth(a.handleGetEncKey))
 	mux.HandleFunc("PUT /api/me/encryption", a.auth(a.handlePutEncKey))
@@ -154,6 +158,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/browse", a.auth(a.handleBrowse))
 	mux.HandleFunc("GET /api/search", a.auth(a.handleSearch))
 	mux.HandleFunc("POST /api/sync/folder", a.auth(a.handleSyncFolder))
+	mux.HandleFunc("POST /api/sync/remove-folder", a.auth(a.handleSyncRemoveFolder))
 	mux.HandleFunc("GET /api/sync/tree", a.auth(a.handleSyncTree))
 	mux.HandleFunc("POST /api/sync/link", a.auth(a.handleSyncLink))
 	mux.HandleFunc("GET /api/folders", a.auth(a.handleAllFolders))
@@ -227,7 +232,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /r/{token}/uploads", a.handleRequestCreateUpload)
 	mux.HandleFunc("HEAD /r/{token}/uploads/{id}", a.handleRequestUploadStatus)
 	mux.HandleFunc("PATCH /r/{token}/uploads/{id}", a.handleRequestUploadChunk)
-	return securityHeaders(mux)
+	return securityHeaders(a.withClientIP(mux))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -290,7 +295,72 @@ func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(v)
 }
 
+type clientIPKey struct{}
+
+// withClientIP works out who a request really comes from. X-Forwarded-For is
+// believed only when the connection comes from a proxy an admin has listed;
+// anyone else could write whatever they like in it.
+func (a *App) withClientIP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.sc.mu.RLock()
+		proxies := a.sc.proxies
+		a.sc.mu.RUnlock()
+		if ip := forwardedIP(peerIP(r), r.Header.Values("X-Forwarded-For"), proxies); ip != "" {
+			r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, ip))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// forwardedIP walks X-Forwarded-For from the nearest hop outwards, past
+// trusted proxies, to the first address that isn't one. It returns "" when
+// the header can't be used.
+func forwardedIP(peer string, header []string, proxies []*net.IPNet) string {
+	if !ipIn(peer, proxies) {
+		return ""
+	}
+	hops := strings.Split(strings.Join(header, ","), ",")
+	found := ""
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(hops[i])
+		if host, _, err := net.SplitHostPort(hop); err == nil {
+			hop = host
+		}
+		ip := net.ParseIP(hop)
+		if ip == nil {
+			break
+		}
+		found = ip.String()
+		if !ipIn(found, proxies) {
+			break
+		}
+	}
+	return found
+}
+
+func ipIn(addr string, nets []*net.IPNet) bool {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return false
+	}
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP is the address of the person making the request.
 func clientIP(r *http.Request) string {
+	if ip, ok := r.Context().Value(clientIPKey{}).(string); ok {
+		return ip
+	}
+	return peerIP(r)
+}
+
+// peerIP is the address the connection comes from, which may be a proxy.
+func peerIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -329,18 +399,9 @@ func parseHours(h float64) (*int64, error) {
 const sessionCookie = "rv_session"
 
 func (a *App) fromTrustedProxy(r *http.Request) bool {
-	ip := net.ParseIP(clientIP(r))
-	if ip == nil {
-		return false
-	}
 	a.sc.mu.RLock()
 	defer a.sc.mu.RUnlock()
-	for _, n := range a.sc.trusted {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return ipIn(peerIP(r), a.sc.trusted)
 }
 
 // currentUser resolves the caller from header SSO (when enabled and the
@@ -420,6 +481,19 @@ func (a *App) auth(next func(http.ResponseWriter, *http.Request, *User)) http.Ha
 			if strings.HasPrefix(r.URL.Path, "/api/tokens") {
 				httpError(w, http.StatusForbidden, "API tokens can't manage API tokens; sign in to the web app")
 				return
+			}
+			if r.URL.Path == "/api/me/password" {
+				httpError(w, http.StatusForbidden, "API tokens can't change the password; sign in to the web app")
+				return
+			}
+			if readOnly {
+				if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+					httpError(w, http.StatusForbidden, "read-only API tokens can't use admin functions; make a full access token for that")
+					return
+				}
+				// Reading as an admin would mean everyone's files. A read-only
+				// token only ever sees what its owner sees as a regular user.
+				u.IsAdmin = false
 			}
 			next(w, r, u)
 			return

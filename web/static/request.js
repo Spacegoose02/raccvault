@@ -28,14 +28,15 @@
     row.append(label, bar); list.append(row);
     if (max && file.size > max) { label.textContent = `${file.name}: larger than the ${humanSize(max)} limit`; label.className = 'error'; bar.remove(); return; }
     try {
+      const title = `${pubKey ? '🔒 ' : ''}${file.name} (${humanSize(file.size)})`;
       let body = file;
       if (pubKey) {
         label.textContent = `${file.name} (${humanSize(file.size)}) · encrypting`;
         body = await RVCrypto.encryptFile(file, pubKey);
-        label.textContent = `🔒 ${file.name} (${humanSize(file.size)})`;
       }
       await RVUpload.upload(base, body, { uploader: document.getElementById('uploader').value }, {
-        onProgress: (n) => { bar.value = body.size ? (n / body.size) * 100 : 100; },
+        onProgress: (n) => { label.textContent = title; bar.value = body.size ? (n / body.size) * 100 : 100; },
+        onWait: () => { label.textContent = `${file.name}: waiting for the server…`; },
         onRetry: () => { label.textContent = `${file.name}: connection lost, retrying…`; },
       });
       label.textContent = `✓ ${file.name} uploaded${pubKey ? ' (encrypted)' : ''}`; label.className = 'ok'; bar.remove();

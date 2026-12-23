@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -189,7 +190,7 @@ func (a *App) loadShare(w http.ResponseWriter, r *http.Request) *sharePage {
 		reason = "This link doesn't exist or was revoked."
 	case sh.ExpiresAt != nil && *sh.ExpiresAt <= now():
 		reason = "This link has expired."
-	case !sh.Active():
+	case !sh.Active() && !a.isResume(r, sh):
 		reason = "This link has reached its download limit."
 	case sh.LibraryID != nil:
 		reason = a.loadLibraryShare(p)
@@ -331,13 +332,67 @@ func (a *App) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/s/"+sh.Token, http.StatusSeeOther)
 }
 
-// countDownload records a download, unless this is a resumed (ranged)
-// request, so download managers don't burn through the limit.
-func (a *App) countDownload(w http.ResponseWriter, r *http.Request, sh *Share, what string) bool {
+// isRest reports whether a request asks for a later part of a file only.
+func isRest(r *http.Request) bool {
 	rng := r.Header.Get("Range")
-	if rng != "" && !strings.HasPrefix(rng, "bytes=0-") {
+	return rng != "" && !strings.HasPrefix(rng, "bytes=0-")
+}
+
+const resumeWindow = 24 * time.Hour
+
+// resumeCookie names and signs the cookie that marks a browser as having
+// started a counted download of one file.
+func (a *App) resumeCookie(sh *Share, fileID string, expires int64) (name, value string) {
+	m := hmac.New(sha256.New, a.secret)
+	m.Write([]byte("resume|" + sh.ID + "|" + fileID + "|" + strconv.FormatInt(expires, 10)))
+	return "rv_dl_" + hashToken(sh.ID + "|" + fileID)[:16], strconv.FormatInt(expires, 10) + "." + hex.EncodeToString(m.Sum(nil))
+}
+
+// isResume reports whether this request continues a download that already
+// counted: it asks for the rest of the file and carries the cookie from the
+// start of it. Without the cookie, "the rest" would be a way round the limit.
+func (a *App) isResume(r *http.Request, sh *Share) bool {
+	if !isRest(r) || r.Method != http.MethodGet {
+		return false
+	}
+	fileID := r.PathValue("fileID")
+	name, _ := a.resumeCookie(sh, fileID, 0)
+	c, err := r.Cookie(name)
+	if err != nil {
+		return false
+	}
+	exp, _, _ := strings.Cut(c.Value, ".")
+	t, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil || t < now() {
+		return false
+	}
+	_, want := a.resumeCookie(sh, fileID, t)
+	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(want)) == 1
+}
+
+// countFileDownload records the download of one file. HEAD requests (link
+// checkers) and resumed downloads don't count again.
+func (a *App) countFileDownload(w http.ResponseWriter, r *http.Request, sh *Share, what string) bool {
+	if r.Method == http.MethodHead {
 		return true
 	}
+	if sh.MaxDownloads == nil {
+		return isRest(r) || a.countDownload(w, r, sh, what)
+	}
+	if a.isResume(r, sh) {
+		return true
+	}
+	if !a.countDownload(w, r, sh, what) {
+		return false
+	}
+	name, value := a.resumeCookie(sh, r.PathValue("fileID"), time.Now().Add(resumeWindow).Unix())
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/s/" + sh.Token, HttpOnly: true,
+		Secure: a.cfg.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: int(resumeWindow.Seconds())})
+	return true
+}
+
+// countDownload records one use of a share link.
+func (a *App) countDownload(w http.ResponseWriter, r *http.Request, sh *Share, what string) bool {
 	ok, err := a.store.claimDownload(sh.ID)
 	if err != nil {
 		serverError(w, err)
@@ -367,7 +422,7 @@ func (a *App) handleShareDownload(w http.ResponseWriter, r *http.Request) {
 		a.serveFile(w, r, f, false) // returns the "blocked" error
 		return
 	}
-	if f == nil || !a.countDownload(w, r, p.Share, f.Name) {
+	if f == nil || !a.countFileDownload(w, r, p.Share, f.Name) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -395,6 +450,10 @@ func (a *App) handleShareZip(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Locked || p.Folder == nil {
 		http.Redirect(w, r, "/s/"+p.Share.Token, http.StatusSeeOther)
+		return
+	}
+	if r.Method == http.MethodHead { // a link checker, not a download
+		w.Header().Set("Content-Type", "application/zip")
 		return
 	}
 	if !a.countDownload(w, r, p.Share, "zip") {

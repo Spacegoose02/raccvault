@@ -227,7 +227,7 @@ func (u *User) wants(kind string) bool {
 		return u.Notify.Downloads
 	case "storage":
 		return u.Notify.Storage
-	case "security":
+	case "security", "integrity":
 		return u.Notify.Security
 	}
 	return false
@@ -265,6 +265,9 @@ func (a *App) sendDigest(d *digest) {
 	case "security":
 		subject = "Malware found: " + plural(n, "file", "files") + " blocked"
 		intro = "The malware scanner flagged these uploads:"
+	case "integrity":
+		subject = d.title
+		intro = "RaccVault needs an admin to look at this:"
 	}
 	var body strings.Builder
 	name := u.DisplayName

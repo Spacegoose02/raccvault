@@ -14,14 +14,20 @@ window.RVUpload = (function () {
     try { return (await res.json()).error || res.statusText; } catch (_) { return res.statusText; }
   }
 
-  async function create(base, file, extra) {
-    const res = await fetch(base, {
-      method: 'POST', credentials: 'same-origin',
-      headers: { ...HDR, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: file.name, size: file.size, ...extra }),
-    });
-    if (!res.ok) throw new Error(await errorText(res));
-    return res.json();
+  async function create(base, file, extra, cancel, onWait) {
+    for (let tries = 0; ; tries++) {
+      const res = await fetch(base, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { ...HDR, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, size: file.size, ...extra }),
+      });
+      if (res.ok) return res.json();
+      // Many files at once can hit the server's rate limit: wait for our turn.
+      if (res.status !== 429 || tries >= 60) throw new Error(await errorText(res));
+      if (onWait) onWait();
+      await sleep((Number(res.headers.get('Retry-After')) || 5) * 1000);
+      if (cancel.cancelled) throw new Error('cancelled');
+    }
   }
 
   async function status(base, id) {
@@ -60,7 +66,7 @@ window.RVUpload = (function () {
     let chunk = 16 * 1024 * 1024;
     if (id) offset = await status(base, id).catch(() => null);
     if (offset === null) {
-      const up = await create(base, file, extra);
+      const up = await create(base, file, extra, cancel, opts.onWait);
       id = up.id; offset = 0; chunk = up.chunk_bytes || chunk;
       store.setItem(key, id);
     }

@@ -274,6 +274,9 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	return &u, nil
 }
 
+// envPasswordKey stores a hash of the last ADMIN_PASSWORD that was applied.
+const envPasswordKey = "admin_env_password"
+
 func (s *Store) ensureAdmin(username, password string) error {
 	var count int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE auth_source='local'`).Scan(&count); err != nil {
@@ -281,7 +284,16 @@ func (s *Store) ensureAdmin(username, password string) error {
 	}
 	if count > 0 {
 		if password != "" {
-			// Allow resetting the admin password via env on restart.
+			// Allow resetting the admin password via env on restart. A value
+			// that was already applied is left alone, or every restart would
+			// undo a password changed in the app.
+			applied, err := s.getSetting(envPasswordKey)
+			if err != nil {
+				return err
+			}
+			if applied != "" && bcrypt.CompareHashAndPassword([]byte(applied), []byte(password)) == nil {
+				return nil
+			}
 			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 			if err != nil {
 				return err
@@ -301,11 +313,12 @@ func (s *Store) ensureAdmin(username, password string) error {
 					log.Printf("ADMIN_PASSWORD set: reset the password of the first local admin (no user named %q)", username)
 				}
 			}
-			return nil
+			return s.setSetting(envPasswordKey, string(hash))
 		}
 		return nil
 	}
-	if password == "" {
+	fromEnv := password != ""
+	if !fromEnv {
 		password = randomToken(12)
 		log.Printf("ADMIN_PASSWORD not set; generated admin password for %q: %s", username, password)
 	}
@@ -316,6 +329,9 @@ func (s *Store) ensureAdmin(username, password string) error {
 	_, err = s.db.Exec(`INSERT INTO users(username,password_hash,is_admin,created_at) VALUES(?,?,1,?)
 		ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash, is_admin=1, auth_source='local'`,
 		username, string(hash), now())
+	if err == nil && fromEnv {
+		err = s.setSetting(envPasswordKey, string(hash))
+	}
 	return err
 }
 
@@ -397,6 +413,7 @@ type File struct {
 	Path      string   `json:"path,omitempty"` // relative path inside a shared folder
 	Shares    []*Share `json:"shares"`
 	People    []string `json:"people,omitempty"` // users it's shared with
+	keepBoth  bool     // commitFile: pick a free name instead of adding a version
 	unchanged bool     // set by commitFile when an upload matched the existing content
 	diskPath  string   // library files: served straight from this path
 }
@@ -726,18 +743,44 @@ func (s *Store) listTrash(ownerID int64) ([]*Folder, []*File, error) {
 	return folders, files, err
 }
 
-func (s *Store) restoreFile(id string) error {
-	// If the parent folder is gone or trashed, restore to the root.
-	_, err := s.db.Exec(`UPDATE files SET deleted_at=NULL,
-		folder_id=CASE WHEN folder_id IN (SELECT id FROM folders WHERE deleted_at IS NULL) THEN folder_id ELSE NULL END
-		WHERE id=?`, id)
+// restoreTarget is where an item goes back to: its old folder, or the top
+// level if that folder is gone or trashed.
+func (s *Store) restoreTarget(parent *string) (*string, error) {
+	if parent == nil {
+		return nil, nil
+	}
+	d, err := s.getFolder(*parent)
+	if err != nil || d == nil || d.DeletedAt != nil {
+		return nil, err
+	}
+	return parent, nil
+}
+
+// restoreFile takes a file out of the trash, under a free name if another
+// file has taken its old one.
+func (s *Store) restoreFile(f *File) error {
+	folder, err := s.restoreTarget(f.FolderID)
+	if err != nil {
+		return err
+	}
+	name, err := s.freeFileName(f.OwnerID, folder, f.Name)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE files SET deleted_at=NULL, folder_id=?, name=? WHERE id=?`, folder, name, f.ID)
 	return err
 }
 
-func (s *Store) restoreFolder(id string) error {
-	_, err := s.db.Exec(`UPDATE folders SET deleted_at=NULL,
-		parent_id=CASE WHEN parent_id IN (SELECT id FROM folders WHERE deleted_at IS NULL) THEN parent_id ELSE NULL END
-		WHERE id=?`, id)
+func (s *Store) restoreFolder(d *Folder) error {
+	parent, err := s.restoreTarget(d.ParentID)
+	if err != nil {
+		return err
+	}
+	name, err := s.freeFolderName(d.OwnerID, parent, d.Name)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE folders SET deleted_at=NULL, parent_id=?, name=? WHERE id=?`, parent, name, d.ID)
 	return err
 }
 

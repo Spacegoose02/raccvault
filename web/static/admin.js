@@ -122,7 +122,7 @@ window.RVAdmin = (function () {
     'file.delete_version': 'deleted a version of', 'folder.create': 'created folder', 'folder.trash': 'moved folder to trash',
     'folder.restore': 'restored folder', 'folder.purge': 'deleted folder forever', 'share.create': 'created share link for',
     'share.revoke': 'revoked share link for', 'share.download': 'downloaded via share link', 'request.create': 'created request link',
-    'request.upload': 'uploaded via request link', 'user.create': 'added user', 'user.update': 'changed user', 'user.delete': 'deleted user',
+    'request.upload': 'uploaded via request link', 'user.create': 'added user', 'user.update': 'changed user', 'user.delete': 'deleted user', 'password.change': 'changed the password of',
     'settings.update': 'changed settings', 'scan.infected': 'malware found in', 'scan.error': 'scan failed for',
   };
   async function loadAudit(reset) {
@@ -241,6 +241,8 @@ window.RVAdmin = (function () {
     f.trash_days.value = settings.trash_days;
     f.max_versions.value = settings.max_versions;
     f.audit_days.value = settings.audit_days;
+    f.trusted_proxies.value = settings.trusted_proxies || '';
+    $('#proxy-hint').hidden = !d.unknown_proxy; $('#proxy-ip').textContent = d.your_ip;
     const fa = settings.forward_auth;
     f.fa_enabled.checked = fa.enabled; f.fa_header.value = fa.header; f.fa_trusted.value = fa.trusted_proxies;
     f.fa_admin_groups.value = fa.admin_groups; f.fa_logout.value = fa.logout_url;
@@ -317,6 +319,7 @@ window.RVAdmin = (function () {
     f.client_secret.placeholder = p && p.has_secret ? 'Saved. Leave empty to keep it' : '';
     f.scopes.value = p ? p.scopes : ''; f.admin_groups.value = p ? p.admin_groups : '';
     f.auto_create.checked = p ? p.auto_create : false; f.show_on_login.checked = p ? p.show_on_login : true;
+    f.match_accounts.checked = p ? !!p.match_accounts : false;
     $('#provider-delete').hidden = !p;
     $('#provider-dialog').showModal();
   }
@@ -326,7 +329,8 @@ window.RVAdmin = (function () {
     const f = e.target;
     const p = editingProvider || { id: '' };
     Object.assign(p, { name: f.name.value.trim(), issuer: f.issuer.value.trim(), client_id: f.client_id.value.trim(),
-      scopes: f.scopes.value.trim(), admin_groups: f.admin_groups.value.trim(), auto_create: f.auto_create.checked, show_on_login: f.show_on_login.checked });
+      scopes: f.scopes.value.trim(), admin_groups: f.admin_groups.value.trim(), auto_create: f.auto_create.checked, show_on_login: f.show_on_login.checked,
+      match_accounts: f.match_accounts.checked });
     if (f.client_secret.value) p.client_secret = f.client_secret.value;
     if (!editingProvider) settings.providers.push(p);
     $('#provider-dialog').close(); renderProviders();
@@ -353,6 +357,7 @@ window.RVAdmin = (function () {
       trash_days: Number(f.trash_days.value || 0),
       max_versions: Number(f.max_versions.value || 0),
       audit_days: Number(f.audit_days.value || 0),
+      trusted_proxies: f.trusted_proxies.value.trim(),
       forward_auth: { enabled: f.fa_enabled.checked, header: f.fa_header.value.trim(), trusted_proxies: f.fa_trusted.value.trim(),
         admin_groups: f.fa_admin_groups.value.trim(), logout_url: f.fa_logout.value.trim() },
       clamav: { enabled: f.clam_enabled.checked, address: f.clam_address.value.trim(), on_infected: f.clam_on_infected.value },

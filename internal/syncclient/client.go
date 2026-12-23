@@ -110,6 +110,12 @@ func (c *Client) Folder(ctx context.Context, parent, path string) (string, error
 	return out.ID, err
 }
 
+// RemoveFolder moves the folder at path under parent to the server's trash
+// if it's empty.
+func (c *Client) RemoveFolder(ctx context.Context, parent, path string) error {
+	return c.json(ctx, "POST", "/api/sync/remove-folder", map[string]string{"parent_id": parent, "path": path}, nil)
+}
+
 type RemoteFile struct {
 	ID      string `json:"id"`
 	Path    string `json:"path"`

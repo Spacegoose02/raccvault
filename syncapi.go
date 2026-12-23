@@ -39,18 +39,10 @@ func (a *App) handleSyncFolder(w http.ResponseWriter, r *http.Request, u *User) 
 			httpError(w, http.StatusBadRequest, "invalid folder name "+part)
 			return
 		}
-		id, err := a.store.childFolder(u.ID, parent, part)
+		id, err := a.ensureFolder(u.ID, parent, part)
 		if err != nil {
 			serverError(w, err)
 			return
-		}
-		if id == "" {
-			d := &Folder{ID: randomToken(9), OwnerID: u.ID, ParentID: parent, Name: part, CreatedAt: now()}
-			if err := a.store.insertFolder(d); err != nil {
-				serverError(w, err)
-				return
-			}
-			id = d.ID
 		}
 		parent = &id
 	}
@@ -61,13 +53,58 @@ func (a *App) handleSyncFolder(w http.ResponseWriter, r *http.Request, u *User) 
 	writeJSON(w, http.StatusOK, map[string]string{"id": *parent})
 }
 
-func (s *Store) childFolder(ownerID int64, parent *string, name string) (string, error) {
-	ids, err := s.ids(`SELECT id FROM folders WHERE owner_id=? AND parent_id IS ? AND name=? AND deleted_at IS NULL LIMIT 1`,
-		ownerID, parent, name)
-	if err != nil || len(ids) == 0 {
-		return "", err
+// handleSyncRemoveFolder moves a folder to the trash if it's empty. The sync
+// app calls it for folders deleted on the computer; a folder that still holds
+// something (say, a file uploaded meanwhile) is left alone.
+func (a *App) handleSyncRemoveFolder(w http.ResponseWriter, r *http.Request, u *User) {
+	var body struct {
+		ParentID string `json:"parent_id"`
+		Path     string `json:"path"`
 	}
-	return ids[0], nil
+	if err := decodeJSON(r, &body); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	id, ok := a.destFolder(w, body.ParentID, u)
+	if !ok {
+		return
+	}
+	for _, part := range strings.Split(body.Path, "/") {
+		child, err := a.store.childFolder(u.ID, id, part)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if child == "" {
+			httpError(w, http.StatusNotFound, "folder not found")
+			return
+		}
+		id = &child
+	}
+	a.blobs.mu.Lock()
+	removed, err := a.store.trashEmptyFolder(*id)
+	a.blobs.mu.Unlock()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !removed {
+		httpError(w, http.StatusConflict, "the folder isn't empty")
+		return
+	}
+	a.audit(r, u, "folder.trash", body.Path, "empty, removed by the sync app")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Store) trashEmptyFolder(id string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE folders SET deleted_at=? WHERE id=? AND deleted_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM files WHERE folder_id=folders.id AND deleted_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM folders d WHERE d.parent_id=folders.id AND d.deleted_at IS NULL)`, now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // handleSyncTree lists every live file under a folder ("" = everything at

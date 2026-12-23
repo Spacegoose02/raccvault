@@ -168,10 +168,12 @@ func (a *App) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		Sub      string   `json:"sub"`
 		Username string   `json:"preferred_username"`
 		Email    string   `json:"email"`
+		Verified any      `json:"email_verified"` // some providers send "true" as text
 		Name     string   `json:"name"`
 		Groups   []string `json:"groups"`
 	}
 	idt.Claims(&cl)
+	verified := cl.Verified == true || cl.Verified == "true"
 	if cl.Username == "" || cl.Email == "" {
 		// Some providers only put profile claims in userinfo.
 		if ui, err := op.UserInfo(ctx, oauth2.StaticTokenSource(tok)); err == nil {
@@ -185,7 +187,7 @@ func (a *App) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 				cl.Username = more.Username
 			}
 			if cl.Email == "" {
-				cl.Email = ui.Email
+				cl.Email, verified = ui.Email, ui.EmailVerified
 			}
 			if cl.Name == "" {
 				cl.Name = more.Name
@@ -202,7 +204,13 @@ func (a *App) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			admin = true
 		}
 	}
-	user, err := a.store.resolveOIDCUser(p.ID, cl.Sub, cl.Username, cl.Email, cl.Name, admin, p.AutoCreate)
+	user, err := a.store.resolveOIDCUser(oidcIdentity{Provider: p.ID, Subject: cl.Sub, Username: cl.Username, Email: cl.Email,
+		Name: cl.Name, EmailVerified: verified, Admin: admin}, p.AutoCreate, p.MatchAccounts)
+	if errors.Is(err, errNotLinked) {
+		a.auditAs(r, 0, cl.Username, "login.denied", p.Name, "an account with this username or email exists but isn't linked")
+		loginError(w, r, "An account with your username or email already exists, but "+p.Name+" doesn't confirm that it's yours. Ask an admin to turn on \"Match existing accounts\" for "+p.Name+" in Settings.")
+		return
+	}
 	if errors.Is(err, errNoAccount) {
 		a.auditAs(r, 0, cl.Username, "login.denied", p.Name, "no matching account")
 		loginError(w, r, "There's no RaccVault account for "+firstNonEmpty(cl.Email, cl.Username)+". Ask an admin to add you.")
