@@ -26,6 +26,18 @@ type Config struct {
 	Token    string `json:"token"`
 	Remote   string `json:"remote"`    // folder path on the server, e.g. "Laptop/Documents"
 	RemoteID string `json:"remote_id"` // resolved folder id
+	// User is only needed when Remote is "" (everything), which has no id of
+	// its own to tell one account's files from another's.
+	User string `json:"user,omitempty"`
+}
+
+// sameTarget reports whether both configs sync with the same server folder.
+func (c Config) sameTarget(o Config) bool {
+	if c.RemoteID != "" || o.RemoteID != "" {
+		return c.RemoteID == o.RemoteID // ids are random, so the address doesn't matter
+	}
+	return c.Remote == o.Remote && c.User != "" && c.User == o.User &&
+		strings.TrimRight(c.Server, "/") == strings.TrimRight(o.Server, "/")
 }
 
 // entry is what we knew about a path after the last successful sync.
@@ -57,6 +69,14 @@ type Engine struct {
 	ignore *Ignore
 	st     state
 	dirIDs map[string]string
+}
+
+// MassDeleteError means a run stopped because so many files are missing here
+// that it looks like a mistake.
+type MassDeleteError struct{ Gone, Total int }
+
+func (e *MassDeleteError) Error() string {
+	return fmt.Sprintf("%d of %d synced files are missing here; refusing to delete them on the server. If that's intended, run again with -allow-mass-delete", e.Gone, e.Total)
 }
 
 // Result summarises one sync run.
@@ -106,6 +126,30 @@ func SaveConfig(local string, c Config) error {
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
 	return writeAtomic(filepath.Join(dir, "config.json"), b, 0o600)
+}
+
+// Link connects local to the server folder in c. If it was linked to a
+// different one before, what was synced there is forgotten first: otherwise
+// everything the new folder doesn't have would look deleted on the server and
+// be deleted here too.
+func Link(local string, c Config) error {
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		return err
+	}
+	if old, err := LoadConfig(local); err != nil || !old.sameTarget(c) {
+		if err := os.Remove(filepath.Join(local, MetaDir, "state.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := SaveConfig(local, c); err != nil {
+		return err
+	}
+	ignore := filepath.Join(local, ".syncignore")
+	if _, err := os.Stat(ignore); errors.Is(err, fs.ErrNotExist) {
+		return os.WriteFile(ignore, []byte("# Files and folders raccvault-sync leaves alone. One pattern per line.\n"+
+			strings.Join(DefaultIgnore, "\n")+"\n.syncignore\n"), 0o644)
+	}
+	return nil
 }
 
 func writeAtomic(p string, b []byte, mode os.FileMode) error {
@@ -325,7 +369,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			}
 		}
 		if n := len(e.st.Files); n >= 10 && gone*2 > n {
-			return res, fmt.Errorf("%d of %d synced files are missing here; refusing to delete them on the server. If that's intended, run again with -allow-mass-delete", gone, n)
+			return res, &MassDeleteError{Gone: gone, Total: n}
 		}
 	}
 

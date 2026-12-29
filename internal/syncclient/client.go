@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,12 @@ func (e *apiError) Error() string { return fmt.Sprintf("server said %d: %s", e.S
 func IsNotFound(err error) bool {
 	var ae *apiError
 	return errors.As(err, &ae) && ae.Status == http.StatusNotFound
+}
+
+// IsUnauthorized reports whether the server no longer accepts the token.
+func IsUnauthorized(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && ae.Status == http.StatusUnauthorized
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader, hdr map[string]string, out any) (*http.Response, error) {
@@ -114,6 +121,38 @@ func (c *Client) Folder(ctx context.Context, parent, path string) (string, error
 // if it's empty.
 func (c *Client) RemoveFolder(ctx context.Context, parent, path string) error {
 	return c.json(ctx, "POST", "/api/sync/remove-folder", map[string]string{"parent_id": parent, "path": path}, nil)
+}
+
+// Folders lists the paths (with /) of all the user's folders.
+func (c *Client) Folders(ctx context.Context) ([]string, error) {
+	var list []struct {
+		ID       string  `json:"id"`
+		ParentID *string `json:"parent_id"`
+		Name     string  `json:"name"`
+	}
+	if err := c.json(ctx, "GET", "/api/folders", nil, &list); err != nil {
+		return nil, err
+	}
+	at := map[string]int{}
+	for i, d := range list {
+		at[d.ID] = i
+	}
+	paths := make([]string, 0, len(list))
+next:
+	for _, d := range list {
+		p := d.Name
+		for depth := 0; d.ParentID != nil; depth++ {
+			i, ok := at[*d.ParentID]
+			if !ok || depth > len(list) {
+				continue next // inside a folder that's in the trash
+			}
+			d = list[i]
+			p = d.Name + "/" + p
+		}
+		paths = append(paths, p)
+	}
+	sort.Slice(paths, func(i, j int) bool { return strings.ToLower(paths[i]) < strings.ToLower(paths[j]) })
+	return paths, nil
 }
 
 type RemoteFile struct {

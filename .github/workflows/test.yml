@@ -12,6 +12,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"
+      - run: GOOS=windows go vet ./cmd/... ./internal/...
+      - name: Build the Windows sync app
+        run: GOOS=windows CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$(git rev-parse --short HEAD)" -o /tmp/RaccVault-Sync.exe ./cmd/raccvault-sync-app
       - run: go test -race ./...
       - uses: actions/setup-node@v4
         with:
