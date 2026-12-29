@@ -121,9 +121,6 @@ func setup(dir, server, token, remote string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
-		return err
-	}
 	cl := &syncclient.Client{Server: server, Token: token, Agent: "raccvault-sync/" + version}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -135,13 +132,8 @@ func setup(dir, server, token, remote string) error {
 	if err != nil {
 		return fmt.Errorf("can't open %q: %w", remote, err)
 	}
-	if err := syncclient.SaveConfig(abs, syncclient.Config{Server: server, Token: token, Remote: remote, RemoteID: id}); err != nil {
+	if err := syncclient.Link(abs, syncclient.Config{Server: server, Token: token, Remote: remote, RemoteID: id}); err != nil {
 		return err
-	}
-	ignore := filepath.Join(abs, ".syncignore")
-	if _, err := os.Stat(ignore); errors.Is(err, os.ErrNotExist) {
-		os.WriteFile(ignore, []byte("# Files and folders raccvault-sync leaves alone. One pattern per line.\n"+
-			strings.Join(syncclient.DefaultIgnore, "\n")+"\n.syncignore\n"), 0o644)
 	}
 	fmt.Printf("Signed in as %s. %s is now linked to %s on %s.\nRun \"raccvault-sync once -dir %q\" to sync now, or \"watch\" to keep syncing.\n",
 		user, abs, remote, server, abs)

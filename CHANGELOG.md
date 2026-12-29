@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **RaccVault Sync for Windows**: open it, sign in and pick what to sync. No terminal and no hand-made API token. It runs from a tray icon with sync now and pause, handles several folders or your whole RaccVault, and can start with Windows. Works with v1.1.2 servers. The terminal version (`raccvault-sync`) stays.
+
+### Fixed
+- `raccvault-sync setup` on a folder that was already synced with a different server folder deleted the local files the new one didn't have. It now merges the two.
+
 ## v1.1.2 (2026-12-23)
 
 Fixes from a full review of the code. No database migration. Update the sync app along with the server.

@@ -197,7 +197,18 @@ Restoring verifies every file before it writes anything, and stops if the backup
 
 ## Sync app (Windows, Linux, macOS)
 
-`raccvault-sync` keeps a folder on your computer and a folder in RaccVault in step, both ways. It's one small program with no installer.
+The sync app keeps a folder on your computer and a folder in RaccVault in step, both ways. There's nothing to install: it's one program.
+
+### Windows
+
+1. Open `RaccVault-Sync.exe` and sign in with your RaccVault address, username and password (and two-factor code, if you use one). If you use single sign-on, paste an API token with full access as the password.
+2. Choose what to sync: your RaccVault files onto this PC, or a folder on this PC into RaccVault.
+
+It then syncs every minute from the tray icon, which shows how it's going. Right-click it to sync now, pause or quit; click it to add folders or see recent activity. It starts with Windows unless you untick that. Each PC gets its own API token, listed under Account, so you can cut off a lost laptop by deleting it.
+
+Windows may warn about an unknown publisher the first time, because the app isn't signed: choose **More info**, then **Run anyway**.
+
+### Terminal (Linux, macOS, Windows)
 
 1. In RaccVault, open Account (click your name) and create an API token.
 2. Link a folder:
@@ -206,15 +217,17 @@ Restoring verifies every file before it writes anything, and stops if the backup
    ```
 3. Sync now with `raccvault-sync once -dir ~/Vault`, or leave `raccvault-sync watch -dir ~/Vault -every 1m` running.
 
+### Both
+
 How it behaves:
 - Edits on either side travel to the other. Edits on the server become new versions, so older copies stay restorable.
 - Deleting a file on one side deletes it on the other; on the server it goes to the trash first.
 - If the same file changed on both sides, both are kept: yours is renamed `name (conflict PC-NAME 2026-12-10 1430).ext`.
 - Moved or copied files aren't uploaded again when the server already has the content.
 - `.syncignore` in the folder lists what to skip (Thumbs.db, .DS_Store, Office lock files, node_modules and .git by default).
-- If more than half the synced files suddenly vanish (say a USB drive isn't plugged in), it refuses to delete them on the server unless you pass `-allow-mass-delete`.
+- If more than half the synced files suddenly vanish (say a USB drive isn't plugged in), it refuses to delete them on the server unless you confirm it in the app or pass `-allow-mass-delete`.
 
-Start it automatically: on Windows, add a Task Scheduler task "At log on" running `raccvault-sync.exe watch -dir "C:\Users\you\Vault"`. On Linux, a systemd user service:
+To start the terminal version automatically on Linux, use a systemd user service:
 
 ```ini
 # ~/.config/systemd/user/raccvault-sync.service
@@ -227,7 +240,7 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Build it with `go build ./cmd/raccvault-sync` (cross-compile with `GOOS=windows`).
+Build the terminal version with `go build ./cmd/raccvault-sync`, and the Windows app with `GOOS=windows go build -ldflags "-H windowsgui" -o RaccVault-Sync.exe ./cmd/raccvault-sync-app`.
 
 ## API for scripts
 
